@@ -1,0 +1,31 @@
+{
+  "name": "para-badminton-champions",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/howler": "^2.2.13",
+    "@types/stats.js": "^0.17.4",
+    "@types/three": "^0.187.0",
+    "@vitejs/devtools": "^0.8.3",
+    "@vitejs/devtools-rolldown": "^0.8.3",
+    "@vitejs/devtools-vite": "^0.8.3",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "gsap": "^3.15.1",
+    "howler": "^2.2.4",
+    "lucide": "^1.91.0",
+    "stats.js": "^0.17.0",
+    "three": "^0.187.0"
+  }
+}
