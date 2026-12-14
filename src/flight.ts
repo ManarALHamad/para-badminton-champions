@@ -1,4 +1,4 @@
-﻿import { type Position, type Side, sign } from './rules'
+﻿import { type Position, type Side, sign } from './rules.ts'
 
 export const dt = 1 / 120
 export const shots = [

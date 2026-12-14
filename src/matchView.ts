@@ -1,7 +1,7 @@
 ﻿import * as T from 'three'
 import { batch, mesh, oval, rod, glowMap } from './geometry'
 import type { athlete } from './athlete'
-import type { Match } from './match'
+import type { MatchFrame } from './matchFrame'
 import { strokes } from './flight'
 import { wheelchair } from './rules'
 import type { Chair } from './movement'
@@ -29,7 +29,7 @@ export function pose(a: Athlete, c: Chair, offset: number, angle: number) {
   a.pivot.quaternion.identity()
   a.bat.quaternion.copy(restBat)
 }
-function swing(a: Athlete, m: Match, offset: number) {
+function swing(a: Athlete, m: MatchFrame, offset: number) {
   const ready = m.phase === 'Ready' || m.phase === 'Countdown'
   const stroke = strokes[ready ? 'Serve' : m.lastShot]
   const t = ready ? 0 : m.flight / stroke.swing
@@ -169,7 +169,9 @@ export function matchView(
   const boxes = [tint(1.515, 6.32, 3.07, 0.76), tint(1.515, -6.32, 3.07, 0.76)]
   let track = 0,
     depth = 0
-  function draw(m: Match, v: Visuals, dt: number) {
+  function draw(m: MatchFrame, v: Visuals, dt: number, guest = false) {
+    const local = guest ? rival : player
+    const remote = guest ? player : rival
     const b = m.ball,
       ready = m.phase === 'Ready' || m.phase === 'Countdown'
     if (!group.visible || ready) {
@@ -183,9 +185,9 @@ export function matchView(
     for (const box of boxes)
       box.visible = ready || (m.lastShot === 'Serve' && m.phase === 'Rally')
     const [c, r] = m.rig.chairs
-    pose(player, c, offset, 0)
-    pose(rival, r, offset, Math.PI)
-    swing((ready ? m.score.server : m.hitBy) ? rival : player, m, offset)
+    pose(local, c, offset, 0)
+    pose(remote, r, offset, Math.PI)
+    swing((ready ? m.score.server : m.hitBy) ? remote : local, m, offset)
     const pos = shuttle.position.set(offset + b.x, b.y, b.z)
     const scale =
       (v.contrast ? 2.1 : 1.37) * Math.max(1, (1 / camera.aspect) * 0.75)

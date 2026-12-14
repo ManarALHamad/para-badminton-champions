@@ -1,6 +1,6 @@
-﻿import { type Shot, type predict, strokes } from './flight'
-import { type Position, sign, type Side } from './rules'
-import { clamp } from './movement'
+﻿import { type Shot, type predict, strokes } from './flight.ts'
+import { type Position, sign, type Side } from './rules.ts'
+import { clamp } from './movement.ts'
 export type Difficulty = 'Easy' | 'Medium' | 'Hard'
 const tuning = {
   Easy: { reaction: 0.45, error: 0.49, aim: 0.69, read: 0.32, judgment: 0.24 },
