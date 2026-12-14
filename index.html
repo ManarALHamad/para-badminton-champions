@@ -1,13 +1,127 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>para-badminton-champions</title>
+    <link rel="icon" href="/favicon.svg" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#060f21" />
+    <title>Para Badminton Champions</title>
   </head>
   <body>
-    <div id="app"></div>
+    <canvas aria-label="Indoor badminton court" id="court"></canvas>
+    <main id="home" hidden>
+      <header>
+        <div class="brand"><img src="/favicon.svg" alt="" />PBC</div>
+        <div class="tools">
+          <button id="audio" class="circle" aria-label="Mute sound"></button>
+          <button id="full" class="circle" aria-label="Enter fullscreen">
+            <i data-icon="expand"></i>
+          </button>
+        </div>
+      </header>
+      <section class="menu">
+        <h1>Para Badminton<span>Champions</span></h1>
+        <nav>
+          <button id="play" class="primary">
+            <i data-icon="play"></i>Play<i data-icon="next"></i>
+          </button>
+          <button id="training">
+            <i data-icon="target"></i>Training<i data-icon="next"></i>
+          </button>
+          <button disabled>
+            <i data-icon="cup"></i>Championship<small>Coming soon</small>
+          </button>
+          <button id="settings">
+            <i data-icon="settings"></i>Settings<i data-icon="next"></i>
+          </button>
+        </nav>
+      </section>
+      <footer>
+        <button id="help"><i data-icon="keys"></i> Controls</button>
+        <div class="venue">
+          <i data-icon="pin"></i><span id="location">Apex Arena</span>
+          <button aria-label="Previous arena" id="prev">
+            <i data-icon="back"></i>
+          </button>
+          <button aria-label="Next arena" id="next">
+            <i data-icon="next"></i>
+          </button>
+        </div>
+      </footer>
+    </main>
+    <div id="loading" role="status">
+      <img src="/favicon.svg" alt="" />Preparing court…
+    </div>
+    <section id="game" hidden>
+      <header>
+        <div id="mode" role="status"></div>
+        <button class="circle" id="pause" aria-label="Pause">
+          <i data-icon="pause"></i>
+        </button>
+      </header>
+      <div id="hint"></div>
+      <div id="pad" aria-label="Movement">
+        <button data-key="ArrowUp" aria-label="Forward">
+          <i data-icon="up"></i>
+        </button>
+        <button data-key="ArrowLeft" aria-label="Left">
+          <i data-icon="left"></i>
+        </button>
+        <button data-key="ArrowDown" aria-label="Back">
+          <i data-icon="down"></i>
+        </button>
+        <button data-key="ArrowRight" aria-label="Right">
+          <i data-icon="right"></i>
+        </button>
+      </div>
+      <button id="swing" aria-label="Swing racket">Swing</button>
+    </section>
+    <dialog id="paused" aria-label="Paused">
+      <h2>Paused</h2>
+      <button class="primary" id="resume">Resume</button>
+      <button id="restart">Restart</button>
+      <button id="options">Settings</button>
+      <button id="exit">Main menu</button>
+    </dialog>
+    <dialog id="preferences" aria-label="Settings">
+      <h2>Settings</h2>
+      <label
+        >Game speed<select id="speed">
+          <option value=".5">0.5×</option>
+          <option value=".75">0.75×</option>
+          <option value="1">1×</option>
+          <option value="1.25">1.25×</option>
+        </select></label
+      >
+      <label>Reduced motion<input id="reduced" type="checkbox" /></label>
+      <p>Use a fixed camera and skip transitions.</p>
+      <label>Simplified controls<input id="simple" type="checkbox" /></label>
+      <p>
+        Move left and right only. Your chair adjusts its depth automatically in
+        Training.
+      </p>
+      <label>Sound effects<input id="sound" type="checkbox" /></label>
+      <form method="dialog"><button class="primary">Done</button></form>
+    </dialog>
+    <dialog id="controls" aria-label="Controls">
+      <h2>Controls</h2>
+      <p>
+        Use WASD, the arrow keys or the on-screen arrows to move. Hold two
+        directions for diagonal movement.
+      </p>
+      <p>
+        Press Space or tap Swing to practice a racket swing. Press Esc, P or the
+        pause button to pause.
+      </p>
+      <p>
+        Play lets you explore your half of the court. In Training, roll into
+        each glowing ring. Rallies and scoring are coming later.
+      </p>
+      <form method="dialog"><button class="primary">Got it</button></form>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

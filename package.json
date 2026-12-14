@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "npm run build && playwright test",
+    "format": "prettier --write --single-quote --no-semi src/*.ts src/style.css index.html tests playwright.config.ts vite.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
@@ -16,12 +18,14 @@
     "@vitejs/devtools": "^0.8.3",
     "@vitejs/devtools-rolldown": "^0.8.3",
     "@vitejs/devtools-vite": "^0.8.3",
+    "prettier": "^3.10.2",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fontsource/anton": "^5.3.1",
     "gsap": "^3.15.1",
     "howler": "^2.2.4",
     "lucide": "^1.91.0",
