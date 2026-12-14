@@ -1,4 +1,7 @@
-﻿import * as T from 'three'
+﻿import { matchView, pose, type Visuals } from './matchView'
+import type { Match } from './match'
+import type { Chair } from './movement'
+import * as T from 'three'
 import { gsap } from 'gsap'
 import { arena } from './arena'
 import { athlete } from './athlete'
@@ -35,6 +38,9 @@ export function createView(canvas: HTMLCanvasElement) {
     fixed = false,
     swing = 0,
     dirty = true
+  const court = matchView(scene, camera, player, rival)
+  let current: Match | undefined, visual: Visuals | undefined
+  let previousPhase = ''
   const render = () => renderer.render(scene, camera)
   function frame() {
     const { x, z } = player.root.position
@@ -80,11 +86,20 @@ export function createView(canvas: HTMLCanvasElement) {
       ),
     )
     renderer.setSize(innerWidth, innerHeight, false)
-    frame()
+    if (current && visual) court.draw(current, visual, 0)
+    else frame()
     render()
   }
   window.addEventListener('resize', resize)
   function reset(menu: boolean, reduced: boolean) {
+    current = undefined
+    court.group.visible = false
+    player.pivot.quaternion.identity()
+    rival.pivot.quaternion.identity()
+    player.bat.rotation.set(-0.19, 0, -0.47)
+    rival.bat.rotation.set(-0.19, 0, -0.47)
+    rival.root.position.set(-0.85, 0, -4.1)
+    rival.root.rotation.y = Math.PI
     home = menu
     fixed = reduced
     swing = 0
@@ -95,6 +110,8 @@ export function createView(canvas: HTMLCanvasElement) {
     rival.root.visible = !menu
     marker.visible = false
     resize()
+    gsap.killTweensOf(canvas)
+    canvas.style.opacity = '1'
     if (!fixed && !home)
       gsap.fromTo(
         canvas,
@@ -102,7 +119,8 @@ export function createView(canvas: HTMLCanvasElement) {
         { opacity: 1, duration: 0.32, overwrite: true },
       )
   }
-  function update(dt: number, x: number, z: number) {
+  function update(dt: number, chair: Chair) {
+    const { x, z } = chair
     const pos = player.root.position
     const dx = x - pos.x,
       dz = z - pos.z
@@ -110,25 +128,49 @@ export function createView(canvas: HTMLCanvasElement) {
       !dirty &&
       !swing &&
       Math.abs(dx) + Math.abs(dz) < 1e-6 &&
-      Math.abs(player.root.rotation.y) < 0.001
+      Math.abs(player.root.rotation.y - chair.yaw) < 0.001
     )
       return
     dirty = false
-    for (const wheel of player.wheels)
-      wheel.rotateX((dz + dx * Math.sign(wheel.position.x)) / 0.32)
-    player.root.rotation.y = T.MathUtils.damp(
-      player.root.rotation.y,
-      Math.max(-0.5, Math.min(0.5, (-dx / Math.max(dt, 0.01)) * 0.16)),
-      10,
-      dt,
-    )
-    pos.set(x, 0, z)
+    pose(player, chair, 0, 0)
     swing = Math.max(0, swing - dt)
     player.bat.rotation.x = -0.19 - 1.65 * Math.sin((Math.PI * swing) / 0.38)
     frame()
     render()
   }
   return {
+    draw(m: Match, v: Visuals, dt: number) {
+      if (
+        !dirty &&
+        current === m &&
+        previousPhase === m.phase &&
+        m.phase !== 'Rally'
+      )
+        return
+      previousPhase = m.phase
+      dirty = false
+      current = m
+      visual = v
+      court.draw(m, v, dt)
+      render()
+    },
+    dispose() {
+      window.removeEventListener('resize', resize)
+      gsap.killTweensOf(canvas)
+      const used = new Set<T.Material>()
+      scene.traverse((o) => {
+        if (o instanceof T.Mesh || o instanceof T.Sprite) {
+          o.geometry.dispose()
+          if (!used.has(o.material)) {
+            o.material.map?.dispose()
+            o.material.dispose()
+            used.add(o.material)
+          }
+        }
+        if (o instanceof T.DirectionalLight) o.shadow.dispose()
+      })
+      renderer.dispose()
+    },
     setFixed(value: boolean) {
       fixed = value
       dirty = true

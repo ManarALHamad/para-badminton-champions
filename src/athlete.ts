@@ -22,6 +22,7 @@ const metal = new T.MeshStandardMaterial({
 function wheel(side: number, accent: string) {
   const w = new T.Group()
   w.position.set(0.365 * side, 0.326, 0.045)
+  w.rotation.order = 'ZXY'
   w.rotation.z = side * 0.21
   for (const [radius, tube, offset, color] of [
     [0.318, 0.019, 0, rubber],
@@ -103,8 +104,9 @@ export function athlete(opponent = false) {
     accent = opponent ? '#ffffff' : '#c4ff30',
     skin = opponent ? '#874634' : '#b86943'
   const wheels = [wheel(-1, accent), wheel(1, accent)]
-  const bat = racket(accent)
-  root.add(body, ...wheels, bat)
+  const bat = racket(accent),
+    rightArm = new T.Group()
+  root.add(body, ...wheels)
   box(body, carbon, 0, 0.449, 0, 0.477, 0.082, 0.43)
   box(body, carbon, 0, 0.61, 0.202, 0.45, 0.28, 0.055)
   box(body, '#283449', 0, 0.62, 0.234, 0.39, 0.21, 0.012)
@@ -215,32 +217,40 @@ export function athlete(opponent = false) {
     const shoulder: Point = [s * 0.211, 1.053, -0.043]
     const elbow: Point = s < 0 ? [-0.371, 0.846, 0.094] : [0.405, 0.849, -0.077]
     const hand: Point = s < 0 ? [-0.373, 0.603, 0.119] : [0.478, 1.01, -0.33]
-    oval(body, kit, ...shoulder, 0.093, 0.093, 0.106)
-    rod(body, skin, shoulder, elbow, 0.073, 0.057)
+    const arm = s < 0 ? body : rightArm
+    oval(arm, kit, ...shoulder, 0.093, 0.093, 0.106)
+    rod(arm, skin, shoulder, elbow, 0.073, 0.057)
     const along = (a: Point, b: Point, t: number) =>
       a.map((v, i) => v + (b[i] - v) * t) as Point
-    rod(body, kit, shoulder, along(shoulder, elbow, 0.61), 0.098, 0.083)
+    rod(arm, kit, shoulder, along(shoulder, elbow, 0.61), 0.098, 0.083)
     rod(
-      body,
+      arm,
       accent,
       along(shoulder, elbow, 0.55),
       along(shoulder, elbow, 0.61),
       0.085,
       0.084,
     )
-    rod(body, accent, [s * 0.1, 1.12, 0.051], [s * 0.237, 1.089, 0.053], 0.009)
-    oval(body, skin, ...elbow, 0.058, 0.06, 0.059)
-    rod(body, skin, elbow, hand, 0.058, 0.035)
+    rod(arm, accent, [s * 0.1, 1.12, 0.051], [s * 0.237, 1.089, 0.053], 0.009)
+    oval(arm, skin, ...elbow, 0.058, 0.06, 0.059)
+    rod(arm, skin, elbow, hand, 0.058, 0.035)
     rod(
-      body,
+      arm,
       carbon,
       along(elbow, hand, 0.65),
       along(elbow, hand, 0.83),
       0.051,
       0.046,
     )
-    oval(body, skin, ...hand, 0.05, 0.065, 0.054)
+    oval(arm, skin, ...hand, 0.05, 0.065, 0.054)
   }
+  batch(rightArm, true)
+  rightArm.add(bat)
+  const pivot = new T.Group()
+  pivot.position.set(0.211, 1.053, -0.043)
+  rightArm.position.copy(pivot.position).negate()
+  pivot.add(rightArm)
+  root.add(pivot)
   batch(body, true)
   mesh(
     root,
@@ -257,5 +267,5 @@ export function athlete(opponent = false) {
     0,
   ).rotation.x = -Math.PI / 2
   if (opponent) root.rotation.y = Math.PI
-  return { root, bat, wheels }
+  return { root, bat, wheels, pivot }
 }

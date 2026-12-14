@@ -450,3 +450,245 @@ p {
 #pad.simple button:last-child {
   grid-column: 2;
 }
+
+/* Singles match overlay */
+#setup p {
+  margin: 14px 0 6px;
+}
+dialog select {
+  max-width: 65%;
+  padding: 0 7px;
+}
+#preferences form {
+  position: sticky;
+  bottom: -1px;
+  background: #0b162c;
+}
+#preferences p {
+  font-size: 14px;
+}
+summary {
+  cursor: pointer;
+  color: var(--lime);
+  padding: 14px 0;
+  font-weight: bold;
+}
+#bindings button {
+  width: auto;
+  height: 40px;
+  margin: 3px 0;
+}
+#scores div {
+  display: flex;
+  justify-content: space-between;
+  padding: 14px 0;
+  border-top: 1px solid #ffffff3a;
+}
+#scores strong {
+  color: var(--lime);
+}
+.match #mode {
+  min-width: 182px;
+  padding: 11px 14px;
+  border-left: 4px solid var(--lime);
+  box-shadow: 0 6px 24px #0003;
+}
+.match header {
+  align-items: flex-start;
+}
+.line {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 19px 1fr 36px 25px;
+  font-size: 16px;
+  padding-top: 4px;
+}
+.line span:first-child {
+  color: var(--lime);
+  font-size: 13px;
+}
+.line span:nth-child(2) {
+  font-size: 12px;
+  color: #b6cbea;
+}
+.line b {
+  text-align: right;
+  font-size: 21px;
+}
+.matchInfo {
+  font-size: 11px;
+  letter-spacing: 0.09em;
+  color: #bed3f8;
+}
+#call,
+#meter,
+#shots {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#call {
+  top: 5%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #051022df;
+  font-weight: bold;
+  border-radius: 8px;
+  padding: 10px 18px;
+  font-size: 18px;
+  text-align: center;
+  white-space: nowrap;
+}
+#call.hot {
+  background: var(--lime);
+  color: #041021;
+}
+#meter {
+  left: 4%;
+  bottom: 5%;
+  font-weight: bold;
+  align-items: flex-start;
+  flex-direction: column;
+  background: #06152bea;
+  border-radius: 10px;
+  padding: 12px 16px;
+  color: var(--lime);
+}
+progress {
+  width: 105px;
+  accent-color: var(--lime);
+  height: 10px;
+}
+#shots {
+  bottom: 4%;
+  right: 4%;
+}
+#shots button {
+  padding: 0 12px;
+  background: #08162de8;
+  font-size: 14px;
+  gap: 9px;
+  min-height: 48px;
+}
+#shots button:active {
+  background: #385593;
+}
+kbd {
+  font: bold 14px Arial;
+  color: var(--lime);
+}
+#game.match #swing {
+  display: flex;
+  position: absolute;
+  bottom: 4%;
+  left: calc(4% + 155px);
+  height: 49px;
+  width: 98px;
+  border-radius: 12px;
+}
+.contrast #game button,
+.contrast #mode,
+.contrast #meter,
+.contrast #call {
+  border: 2px solid white;
+  background: black;
+  color: white;
+}
+.contrast #game #swing,
+.contrast #game #call.hot {
+  background: #ff0;
+  color: #000;
+}
+@media (any-pointer: coarse), (max-width: 990px) {
+  #game.match {
+    padding: 16px;
+  }
+  .match #mode {
+    min-width: 138px;
+    padding: 8px 10px;
+  }
+  .line {
+    font-size: 14px;
+    grid-template-columns: 14px 1fr 24px 22px;
+  }
+  .line b {
+    font-size: 17px;
+  }
+  .matchInfo {
+    font-size: 9px;
+  }
+  #shots {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px;
+    right: 12px;
+    bottom: 12px;
+  }
+  #shots button {
+    width: 66px;
+    min-height: 46px;
+    padding: 0 5px;
+    font-size: 13px;
+    min-width: 66px;
+  }
+  kbd {
+    display: none;
+  }
+  #game.match #swing {
+    right: 12px;
+    left: auto;
+    bottom: 12px;
+    width: 66px;
+    height: 46px;
+    font-size: 14px;
+  }
+  #game.match #pad {
+    bottom: 12px;
+    left: 12px;
+    grid-template-columns: repeat(3, clamp(44px, 6vw, 58px));
+  }
+  #meter {
+    bottom: 172px;
+    left: 14px;
+    font-size: 13px;
+    padding: 9px;
+  }
+  #call {
+    font-size: 14px;
+    top: 110px;
+    padding: 8px 12px;
+    white-space: normal;
+    width: max-content;
+    max-width: 90%;
+  }
+  .match .tools {
+    gap: 6px;
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  #call {
+    top: 16px;
+    max-width: 40%;
+  }
+  #meter {
+    bottom: auto;
+    top: 105px;
+  }
+  .match #mode {
+    min-width: 132px;
+  }
+}
+@media (max-width: 360px) {
+  #game.match #pad {
+    left: 4px;
+    gap: 2px;
+  }
+  #shots,
+  #game.match #swing {
+    right: 5px;
+  }
+}
+#preferences {
+  scroll-padding-bottom: 72px;
+}

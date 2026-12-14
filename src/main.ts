@@ -15,16 +15,20 @@ import {
   Keyboard,
   MapPin,
   Pause,
+  RotateCcw,
   ArrowUp,
   ArrowDown,
   ArrowRight,
   ArrowLeft,
 } from 'lucide'
-import { cue } from './audio'
-
-const el = (id: string) => document.getElementById(id)!
-const input = (id: string) => el(id) as HTMLInputElement
-const dialog = (id: string) => el(id) as HTMLDialogElement
+import { soundDesk } from './audio'
+import { el, input, dialog, preferences, matchHud } from './interface'
+import type { Match, Effect } from './match'
+import type { Difficulty } from './opponent'
+import type { Shot } from './flight'
+const sound = input('sound'),
+  speed = input('speed')
+const { save, aid, visual } = preferences()
 const icons = {
   AudioOn: Volume2,
   AudioOff: VolumeX,
@@ -39,6 +43,7 @@ const icons = {
   Keys: Keyboard,
   Pin: MapPin,
   Pause,
+  Retry: RotateCcw,
   Up: ArrowUp,
   Down: ArrowDown,
   Left: ArrowLeft,
@@ -49,46 +54,6 @@ function icon(id: string, name: string, label: string) {
   el(id).setAttribute('aria-label', label)
   el(id).title = label
   createIcons({ icons, nameAttr: 'data-icon', root: el(id) })
-}
-const get = (key: string) => {
-  try {
-    return localStorage.getItem('pbc.' + key)
-  } catch {
-    return null
-  }
-}
-const reduced = input('reduced'),
-  simple = input('simple'),
-  speed = input('speed'),
-  sound = input('sound')
-reduced.checked =
-  get('reduced') === null
-    ? matchMedia('(prefers-reduced-motion:reduce)').matches
-    : get('reduced') === 'true'
-simple.checked = get('simple') === 'true'
-sound.checked = get('sound') !== 'false'
-speed.value = get('speed') ?? '1'
-function settings() {
-  for (const option of [reduced, simple, speed, sound]) {
-    try {
-      localStorage.setItem(
-        'pbc.' + option.id,
-        option === speed ? speed.value : String(option.checked),
-      )
-    } catch {
-      /* Private session */
-    }
-  }
-  icon(
-    'audio',
-    sound.checked ? 'audio-on' : 'audio-off',
-    sound.checked ? 'Mute sound' : 'Enable sound',
-  )
-}
-el('preferences').onchange = settings
-el('audio').onclick = () => {
-  sound.checked = !sound.checked
-  settings()
 }
 el('settings').onclick = el('options').onclick = () =>
   dialog('preferences').showModal()
@@ -112,23 +77,41 @@ icon(
 )
 
 async function boot() {
-  const [{ createView, venues }, { movement, targets }] = await Promise.all([
-    import('./view'),
-    import('./movement'),
-  ])
+  const [{ createView, venues }, { movement, targets }, { Match: Game }] =
+    await Promise.all([
+      import('./view'),
+      import('./movement'),
+      import('./match'),
+    ])
   const view = createView(el('court') as HTMLCanvasElement)
-  const physics = await movement()
-  const beep = cue()
-  const playSound = (rate = 1) => {
-    if (sound.checked) beep(rate)
-  }
+  const rig = await movement(),
+    desk = soundDesk()
   let playing = false,
     training = false,
     stage = 0,
     last = 0,
     request = 0,
-    venue = 0
-  const { pressed, clear } = bindControls(() => playing, pause, swing)
+    venue = 0,
+    match: Match | null = null
+  const controls = bindControls(() => playing, pause, hit)
+  const hud = matchHud(hit)
+  function play(name: Effect | 'click') {
+    if (sound.checked && (name !== 'incoming' || input('cues').checked))
+      desk.play(name)
+  }
+  function settings() {
+    save()
+    icon(
+      'audio',
+      sound.checked ? 'audio-on' : 'audio-off',
+      sound.checked ? 'Mute sound' : 'Enable sound',
+    )
+  }
+  el('preferences').onchange = settings
+  el('audio').onclick = () => {
+    sound.checked = !sound.checked
+    settings()
+  }
   function target() {
     if (training) view.target(targets[stage % targets.length])
     el('mode').textContent = training
@@ -137,62 +120,112 @@ async function boot() {
   }
   function tick(now: number) {
     if (!playing) return
-    const dt = Math.min(0.08, (now - last) / 1000) * Number(speed.value)
+    const dt =
+      Math.min(0.15, Math.max(0, (now - last) / 1000)) * Number(speed.value)
     last = now
-    const [x, z] = targets[stage % targets.length]
-    const pos = physics.step(
-      dt,
-      pressed('ArrowRight') - pressed('ArrowLeft'),
-      simple.checked ? 0 : pressed('ArrowDown') - pressed('ArrowUp'),
-      simple.checked ? (training ? z : 4.6) : undefined,
-    )
-    if (training && Math.hypot(pos.x - x, pos.z - z) < 0.53) {
-      stage++
-      target()
-      playSound(1.6)
+    const { x, z } = controls.read()
+    if (!playing) return
+    if (match) {
+      match.step(dt, x, z, aid)
+      view.draw(match, visual, dt)
+      hud.update(match)
+      if (match.phase === 'Result') {
+        stop()
+        hud.result(match)
+        return
+      }
+    } else {
+      const [tx, tz] = targets[stage % targets.length]
+      const pos = rig.step(
+        dt,
+        x,
+        aid.simple ? 0 : z,
+        aid.simple ? (training ? tz : 4.6) : undefined,
+      )
+      if (training && Math.hypot(pos.x - tx, pos.z - tz) < 0.53) {
+        stage++
+        target()
+        play('point')
+      }
+      view.update(dt, pos)
     }
-    view.update(dt, pos.x, pos.z)
+    desk.loops(
+      input('music').checked,
+      sound.checked &&
+        (!match || match.phase === 'Rally') &&
+        Math.abs(rig.chairs[0].speed) > 0.35,
+    )
     request = requestAnimationFrame(tick)
   }
   function resume() {
     dialog('paused').close()
     el('pause').focus({ preventScroll: true })
     el('hint').textContent =
-      (simple.checked ? 'A / D or left / right' : 'WASD or arrows') +
-      ' to move   ·   Space to swing   ·   Esc to pause'
-    el('pad').classList.toggle('simple', simple.checked)
-    view.setFixed(reduced.checked)
+      (aid.simple ? 'Left / right' : 'Arrow keys') +
+      ' to move   ·   Swing to practice   ·   Esc to pause'
+    el('pad').classList.toggle('simple', aid.simple)
+    hud.refresh()
+    view.setFixed(visual.reduced)
     playing = true
     last = performance.now()
     request = requestAnimationFrame(tick)
   }
-  function start(drill: boolean) {
-    training = drill
+  function start(mode: 'match' | 'training' | 'free') {
+    stop()
+    dialog('setup').close()
+    dialog('results').close()
+    training = mode === 'training'
     stage = 0
     el('game').hidden = false
     el('home').hidden = true
-    physics.reset()
-    view.reset(false, reduced.checked)
-    target()
+    rig.reset()
+    match =
+      mode === 'match'
+        ? new Game(
+            rig,
+            input('difficulty').value as Difficulty,
+            input('format').value === 'quick',
+            play,
+          )
+        : null
+    view.reset(false, visual.reduced)
+    hud.setup(match)
+    if (match) view.draw(match, visual, 0)
+    else target()
     resume()
+  }
+  function stop() {
+    playing = false
+    controls.clear()
+    cancelAnimationFrame(request)
+    desk.loops(false, false)
   }
   function pause() {
     if (!playing) return
-    playing = false
-    clear()
-    cancelAnimationFrame(request)
+    stop()
     dialog('paused').showModal()
   }
   function home() {
+    stop()
     dialog('paused').close()
+    dialog('results').close()
+    match = null
     el('home').hidden = false
     el('game').hidden = true
-    view.reset(true, reduced.checked)
+    view.reset(true, visual.reduced)
   }
-  function swing() {
-    if (playing) {
+  function hit(shot: Shot | null) {
+    if (!playing) return
+    if (match)
+      match.press(
+        shot,
+        aid,
+        controls.state.x,
+        aid.simple || aid.single ? 0 : controls.state.z,
+      )
+    else {
       view.hit()
-      playSound(0.61)
+      play('Drive')
     }
   }
   function cycle(step: number) {
@@ -202,19 +235,42 @@ async function boot() {
   }
   el('next').onclick = () => cycle(1)
   el('prev').onclick = () => cycle(-1)
-  el('play').onclick = () => start(false)
-  el('training').onclick = () => start(true)
+  el('play').onclick = () => dialog('setup').showModal()
+  el('training').onclick = () => start('training')
+  el('free').onclick = () => start('free')
+  el('start').onclick =
+    el('again').onclick =
+    el('retry').onclick =
+      () => start('match')
   el('pause').onclick = pause
   el('resume').onclick = resume
   dialog('paused').oncancel = (e) => {
     e.preventDefault()
     resume()
   }
-  el('restart').onclick = () => start(training)
-  el('exit').onclick = home
-  el('swing').onclick = swing
+  dialog('results').oncancel = (e) => {
+    e.preventDefault()
+    home()
+  }
+  el('restart').onclick = () =>
+    start(match ? 'match' : training ? 'training' : 'free')
+  el('exit').onclick = el('menu').onclick = home
+  el('swing').onclick = () => hit(null)
   document.addEventListener('click', (e) => {
-    if ((e.target as Element).closest('button:not(#swing)')) playSound()
+    if (
+      (e.target as Element).closest(
+        'button:not(#swing):not([data-shot]):not([data-key])',
+      )
+    )
+      play('click')
+  })
+  window.addEventListener('pagehide', (e) => {
+    if (!e.persisted) {
+      stop()
+      view.dispose()
+      rig.dispose()
+      desk.dispose()
+    }
   })
   home()
   el('loading').hidden = true

@@ -1,0 +1,232 @@
+﻿import * as T from 'three'
+import { batch, mesh, oval, rod, glowMap } from './geometry'
+import type { athlete } from './athlete'
+import type { Match } from './match'
+import { strokes } from './flight'
+import { wheelchair } from './rules'
+import type { Chair } from './movement'
+
+type Athlete = ReturnType<typeof athlete>
+export type Visuals = {
+  contrast: boolean
+  landing: boolean
+  trail: boolean
+  dynamic: boolean
+  reduced: boolean
+}
+const up = new T.Vector3(0, 1, 0),
+  direction = new T.Vector3(),
+  bend = new T.Vector3(),
+  arm = new T.Vector3()
+const resting = new T.Vector3(0.267, -0.043, -0.287).normalize()
+const restBat = new T.Quaternion().setFromEuler(new T.Euler(-0.19, 0, -0.47))
+const rotation = new T.Quaternion()
+export function pose(a: Athlete, c: Chair, offset: number, angle: number) {
+  a.root.position.set(offset + c.x, 0, c.z)
+  a.root.rotation.y = angle + c.yaw
+  a.wheels[0].rotation.x = c.left
+  a.wheels[1].rotation.x = c.right
+  a.pivot.quaternion.identity()
+  a.bat.quaternion.copy(restBat)
+}
+function swing(a: Athlete, m: Match, offset: number) {
+  const ready = m.phase === 'Ready' || m.phase === 'Countdown'
+  const stroke = strokes[ready ? 'Serve' : m.lastShot]
+  const t = ready ? 0 : m.flight / stroke.swing
+  if (t > 1) return
+  const p = ready ? m.ball : m.contactPoint
+  direction
+    .set(p.x + offset, p.y, p.z)
+    .sub(a.root.position)
+    .applyAxisAngle(up, -a.root.rotation.y)
+    .sub(a.pivot.position)
+  const length = Math.min(0.912, Math.max(0.14, direction.length()))
+  direction.normalize()
+  // Two-link inverse kinematics from the shoulder through the grip to the cork.
+  const along = (length * length + 0.395 ** 2 - 0.522 ** 2) / (2 * length)
+  bend
+    .set(1, -0.42, 0.15)
+    .addScaledVector(direction, -bend.dot(direction))
+    .normalize()
+  arm
+    .copy(direction)
+    .multiplyScalar(along)
+    .addScaledVector(bend, Math.sqrt(Math.max(0, 0.395 ** 2 - along ** 2)))
+  direction.multiplyScalar(length).sub(arm).normalize()
+  a.pivot.quaternion.setFromUnitVectors(resting, arm.normalize())
+  direction.applyQuaternion(rotation.copy(a.pivot.quaternion).invert())
+  a.bat.quaternion.setFromUnitVectors(up, direction)
+  const follow = Math.sin(t * Math.PI) * stroke.arc
+  a.pivot.rotateX(-follow * 0.38)
+  a.bat.rotateX(-follow * 0.56)
+  const ease = t * t * (3 - 2 * t)
+  a.pivot.quaternion.slerp(rotation.identity(), ease)
+  a.bat.quaternion.slerp(restBat, ease)
+}
+function bird() {
+  const g = new T.Group(),
+    ivory = new T.MeshBasicMaterial({ color: 0xfffef0 })
+  oval(g, ivory, 0, 0, 0, 0.027, 0.032, 0.027)
+  rod(g, '#182645', [0, 0.009, 0], [0, 0.023, 0], 0.028)
+  for (let i = 0; i < 16; i++) {
+    const x = Math.sin((i * Math.PI) / 8),
+      z = Math.cos((i * Math.PI) / 8)
+    rod(
+      g,
+      ivory,
+      [x * 0.019, 0.02, z * 0.019],
+      [x * 0.057, 0.126, z * 0.057],
+      0.0024,
+      0.003,
+      5,
+    )
+    const feather = oval(
+      g,
+      ivory,
+      x * 0.052,
+      0.112,
+      z * 0.052,
+      0.011,
+      0.041,
+      0.005,
+    )
+    feather.rotation.set(0.33, (i * Math.PI) / 8, 0, 'YXZ')
+  }
+  mesh(
+    g,
+    new T.TorusGeometry(0.039, 0.004, 6, 24),
+    '#c2ff24',
+    0,
+    0.074,
+    0,
+  ).rotation.x = Math.PI / 2
+  batch(g, true)
+  return g
+}
+export function matchView(
+  scene: T.Scene,
+  camera: T.PerspectiveCamera,
+  player: Athlete,
+  rival: Athlete,
+) {
+  const group = new T.Group(),
+    shuttle = bird()
+  scene.add(group)
+  group.add(shuttle)
+  group.visible = false
+  const halo = new T.Sprite(
+    new T.SpriteMaterial({
+      map: glowMap(),
+      color: 0xd5ff32,
+      transparent: true,
+      depthWrite: false,
+    }),
+  )
+  group.add(halo)
+  const ring = mesh(
+    group,
+    new T.RingGeometry(0.22, 0.27, 48),
+    new T.MeshBasicMaterial({ color: 0xbfff27 }),
+  )
+  ring.rotation.x = -Math.PI / 2
+  const shadow = mesh(
+    group,
+    new T.PlaneGeometry(0.5, 0.5),
+    new T.MeshBasicMaterial({
+      color: 0x021024,
+      map: glowMap(),
+      transparent: true,
+      opacity: 0.8,
+      depthWrite: false,
+    }),
+  )
+  shadow.rotation.x = -Math.PI / 2
+  const tail = mesh(
+    group,
+    new T.ConeGeometry(0.035, 1, 8),
+    new T.MeshBasicMaterial({
+      color: 0xe3ff90,
+      transparent: true,
+      opacity: 0.47,
+      depthWrite: false,
+    }),
+  )
+  const lane = new T.Group()
+  group.add(lane)
+  const courtPaint = new T.MeshBasicMaterial({
+    color: 0x001539,
+    transparent: true,
+    opacity: 0.54,
+    depthWrite: false,
+  })
+  const tint = (x: number, z: number, w: number, h: number) => {
+    const plane = mesh(lane, new T.PlaneGeometry(w, h), courtPaint, x, 0.006, z)
+    plane.rotation.x = -Math.PI / 2
+    return plane
+  }
+  tint(-1.535, 0, 3.03, 13.4)
+  tint(1.515, 0, 3.07, 3.96)
+  const boxes = [tint(1.515, 6.32, 3.07, 0.76), tint(1.515, -6.32, 3.07, 0.76)]
+  let track = 0,
+    depth = 0
+  function draw(m: Match, v: Visuals, dt: number) {
+    const b = m.ball,
+      ready = m.phase === 'Ready' || m.phase === 'Countdown'
+    if (!group.visible || ready) {
+      track = 0
+      depth = 0
+    }
+    group.visible = true
+    const end = m.phase === 'Point' && m.switched ? -m.score.end : m.score.end
+    const offset = wheelchair.offset * end
+    lane.scale.x = end
+    for (const box of boxes)
+      box.visible = ready || (m.lastShot === 'Serve' && m.phase === 'Rally')
+    const [c, r] = m.rig.chairs
+    pose(player, c, offset, 0)
+    pose(rival, r, offset, Math.PI)
+    swing((ready ? m.score.server : m.hitBy) ? rival : player, m, offset)
+    const pos = shuttle.position.set(offset + b.x, b.y, b.z)
+    const scale =
+      (v.contrast ? 2.1 : 1.37) * Math.max(1, (1 / camera.aspect) * 0.75)
+    shuttle.scale.setScalar(scale)
+    if (ready) direction.set(0.23, 1, 0).normalize()
+    else direction.set(-b.vx, -b.vy, -b.vz).normalize()
+    shuttle.quaternion.setFromUnitVectors(up, direction)
+    halo.position.copy(pos)
+    halo.scale.setScalar((v.contrast ? 0.46 : 0.29) * scale)
+    halo.material.opacity = v.contrast ? 0.99 : 0.63
+    shadow.position.set(pos.x, 0.009, b.z)
+    tail.visible = m.phase === 'Rally' && v.trail && !v.reduced
+    if (tail.visible) {
+      const length = Math.min(1.2, 0.044 * Math.hypot(b.vx, b.vy, b.vz))
+      tail.position.copy(pos).addScaledVector(direction, length * 0.5)
+      tail.quaternion.copy(shuttle.quaternion)
+      tail.scale.y = length
+    }
+    ring.visible =
+      v.landing && m.phase === 'Rally' && m.forecast?.event === 'Floor'
+    if (ring.visible && m.forecast) {
+      const p = m.forecast.landing
+      ring.position.set(offset + p.x, 0.015, p.z)
+      ;(ring.material as T.MeshBasicMaterial).color.setHex(
+        m.out ? 0xff5739 : v.contrast ? 0xffff00 : 0xbfff27,
+      )
+      ring.scale.setScalar(v.contrast ? 1.35 : 1)
+    }
+    track = v.reduced ? 0 : T.MathUtils.damp(track, c.x * 0.44, 4, dt)
+    depth = v.reduced ? 0 : T.MathUtils.damp(depth, (c.z - 4) * 0.16, 4, dt)
+    const punch =
+      v.dynamic && !v.reduced && m.lastShot === 'Smash' && m.phase === 'Rally'
+        ? 0.32 * Math.exp(-m.flight * 6)
+        : 0
+    const extra = Math.max(0, 4.9 / camera.aspect - 5)
+    camera.position.set(
+      offset + track,
+      4.85 + extra * 0.33,
+      12.48 + extra + depth - punch,
+    )
+    camera.lookAt(offset + track * 0.25, 1.24, 2.12)
+  }
+  return { group, draw }
+}

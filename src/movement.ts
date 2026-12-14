@@ -1,5 +1,6 @@
 ﻿import RAPIER from '@dimforge/rapier3d-compat'
-
+import { dt } from './flight'
+import { sign, wheelchair, type Side } from './rules'
 export const targets = [
   [1.95, 2],
   [-2, 5.4],
@@ -8,65 +9,121 @@ export const targets = [
   [-1.9, 1.45],
   [0, 4.6],
 ]
+const chair = () => ({ x: 0, z: 0, yaw: 0, speed: 0, left: 0, right: 0 })
+export type Chair = ReturnType<typeof chair>
+export const clamp = (v: number, lo = -1, hi = 1) =>
+  Math.min(hi, Math.max(lo, v))
 export async function movement() {
   await RAPIER.init()
   const world = new RAPIER.World({ x: 0, y: 0, z: 0 })
-  const body = world.createRigidBody(
-    RAPIER.RigidBodyDesc.dynamic()
-      .lockRotations()
-      .enabledTranslations(true, false, true),
-  )
-  world.createCollider(
-    RAPIER.ColliderDesc.cylinder(0.3, 0.49).setFriction(0),
-    body,
-  )
-  for (const side of [-1, 1]) {
-    world.createCollider(
-      RAPIER.ColliderDesc.cuboid(0.1, 1, 4).setTranslation(
-        3.15 * side,
-        0,
-        3.35,
-      ),
+  world.timestep = dt
+  const chairs = [chair(), chair()]
+  const bodies = chairs.map(() => {
+    const b = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .lockRotations()
+        .enabledTranslations(true, false, true),
     )
     world.createCollider(
-      RAPIER.ColliderDesc.cuboid(4, 1, 0.1).setTranslation(
-        0,
-        0,
-        3.35 + 3.45 * side,
-      ),
+      RAPIER.ColliderDesc.cylinder(0.3, wheelchair.radius).setFriction(0),
+      b,
     )
+    return b
+  })
+  const walls = [1, -1].map((s) => {
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(4, 1, 0.1).setTranslation(0, 0, 6.8 * s),
+    )
+    return world.createCollider(
+      RAPIER.ColliderDesc.cuboid(0.1, 1, 7).setTranslation(s * 3.15, 0, 0),
+    )
+  })
+  const center = world.createCollider(RAPIER.ColliderDesc.cuboid(4, 1, 0.01))
+  let elapsed = 0,
+    match = false
+  function reset(singles = false, server: Side = 0) {
+    elapsed = 0
+    match = singles
+    center.setHalfExtents({ x: 4, y: 1, z: match ? wheelchair.short : 0.01 })
+    for (const i of [0, 1] as const) {
+      walls[i].setTranslation({
+        x: sign(i) * ((match ? wheelchair.half : 3.05) + 0.1),
+        y: 0,
+        z: 0,
+      })
+      const z = sign(i) * (match && server === i ? 4 : 4.6)
+      Object.assign(chairs[i], chair(), { z })
+      bodies[i].setTranslation({ x: 0, y: 0, z }, true)
+      bodies[i].setLinvel({ x: 0, y: 0, z: 0 }, true)
+    }
   }
-  let elapsed = 0
+  const velocity = { x: 0, y: 0, z: 0 }
+  function drive(i: Side, x: number, z: number) {
+    if (Math.abs(z) < 0.07) z = 0
+    if (Math.abs(x) < 0.07) x = 0
+    const c = chairs[i],
+      s = sign(i),
+      len = Math.hypot(x, z)
+    // Pick the shorter turn between rolling forward and reversing.
+    let target = len > 0.04 ? Math.atan2(-x * s, -z * s) : 0
+    let direction = 1
+    if (Math.abs(target) > Math.PI / 2) {
+      target -= Math.sign(target) * Math.PI
+      direction = -1
+    }
+    if (Math.abs(target - c.yaw) > Math.PI * 0.501 && len > 0.04) {
+      target -= Math.sign(target - c.yaw) * Math.PI
+      direction *= -1
+    }
+    target = clamp(target, -1.87, 1.87)
+    const turn = clamp((target - c.yaw) * 11, -6, 6) * dt
+    c.yaw += turn
+    const desired =
+      direction *
+      Math.min(1, len) *
+      3.65 *
+      Math.max(0, Math.cos(target - c.yaw))
+    c.speed += clamp(desired - c.speed, -13 * dt, 13 * dt)
+    velocity.x = -Math.sin(c.yaw) * c.speed * s
+    velocity.z = -Math.cos(c.yaw) * c.speed * s
+    bodies[i].setLinvel(velocity, true)
+    c.left += (-c.speed * dt + 0.365 * turn) / 0.32
+    c.right += (-c.speed * dt - 0.365 * turn) / 0.32
+  }
+  function integrate() {
+    world.step()
+    for (let i = 0; i < 2; i++) {
+      const v = bodies[i].translation(),
+        c = chairs[i],
+        r = wheelchair.radius
+      const limit = (match ? wheelchair.half : 3.05) - r
+      c.x = clamp(v.x, -limit, limit)
+      c.z =
+        (i ? -1 : 1) *
+        clamp(Math.abs(v.z), (match ? wheelchair.short : 0.01) + r, 6.7 - r)
+    }
+  }
   return {
-    reset() {
-      elapsed = 0
-      body.setTranslation({ x: 0, y: 0, z: 4.6 }, true)
-      body.setLinvel({ x: 0, y: 0, z: 0 }, true)
-    },
-    step(dt: number, x: number, z: number, automaticDepth?: number) {
-      elapsed += dt
-      while (elapsed >= world.timestep) {
-        const v = body.linvel()
-        const depth =
+    reset,
+    chairs,
+    drive,
+    integrate,
+    dispose: () => world.free(),
+    step(time: number, x: number, z: number, automaticDepth?: number) {
+      elapsed += time
+      while (elapsed >= dt) {
+        drive(
+          0,
+          x,
           automaticDepth === undefined
             ? z
-            : Math.max(
-                -1,
-                Math.min(1, (automaticDepth - body.translation().z) * 2),
-              )
-        const rate = 3.45 / Math.max(1, Math.hypot(x, depth))
-        body.setLinvel(
-          {
-            x: v.x + (x * rate - v.x) * 0.26,
-            y: 0,
-            z: v.z + (depth * rate - v.z) * 0.26,
-          },
-          true,
+            : clamp((automaticDepth - chairs[0].z) * 2),
         )
-        world.step()
-        elapsed -= world.timestep
+        integrate()
+        elapsed -= dt
       }
-      return body.translation()
+      return chairs[0]
     },
   }
 }
+export type Rig = Awaited<ReturnType<typeof movement>>

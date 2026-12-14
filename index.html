@@ -58,10 +58,22 @@
     <section id="game" hidden>
       <header>
         <div id="mode" role="status"></div>
-        <button class="circle" id="pause" aria-label="Pause">
-          <i data-icon="pause"></i>
-        </button>
+        <div class="tools">
+          <button hidden id="retry" aria-label="Restart match" class="circle">
+            <i data-icon="retry"></i></button
+          ><button class="circle" id="pause" aria-label="Pause">
+            <i data-icon="pause"></i>
+          </button>
+        </div>
       </header>
+      <section id="hud" hidden>
+        <div id="call" role="status"></div>
+        <div id="meter">
+          <span id="grade"></span
+          ><progress aria-label="Shot power" max="100" value="0"></progress>
+        </div>
+        <div id="shots"></div>
+      </section>
       <div id="hint"></div>
       <div id="pad" aria-label="Movement">
         <button data-key="ArrowUp" aria-label="Forward">
@@ -79,6 +91,37 @@
       </div>
       <button id="swing" aria-label="Swing racket">Swing</button>
     </section>
+    <dialog id="setup" aria-label="Play">
+      <h2>Singles</h2>
+      <label
+        >Difficulty<select id="difficulty">
+          <option>Easy</option>
+          <option selected>Medium</option>
+          <option>Hard</option>
+        </select></label
+      >
+      <label
+        >Format<select id="format">
+          <option value="quick">Quick · First to 5</option>
+          <option value="standard">Best of 3 · 21 points</option>
+        </select></label
+      >
+      <p>
+        Keep the shuttle in the bright lane. Hit as it drops into reach. Try
+        automatic movement for timing practice.
+      </p>
+      <label>Automatic movement<input type="checkbox" id="guided" /></label>
+      <button id="start" class="primary">Start match</button>
+      <button id="free">Free play</button>
+      <form method="dialog"><button>Back</button></form>
+    </dialog>
+    <dialog id="results" aria-labelledby="outcome">
+      <h2 id="outcome"></h2>
+      <p id="summary"></p>
+      <div id="scores"></div>
+      <button class="primary" id="again">Play again</button
+      ><button id="menu">Main menu</button>
+    </dialog>
     <dialog id="paused" aria-label="Paused">
       <h2>Paused</h2>
       <button class="primary" id="resume">Resume</button>
@@ -101,8 +144,40 @@
       <label>Simplified controls<input id="simple" type="checkbox" /></label>
       <p>
         Move left and right only. Your chair adjusts its depth automatically in
-        Training.
+        Training and singles.
       </p>
+      <label>Automatic movement<input id="auto" type="checkbox" /></label>
+      <label>Single-button matches<input id="single" type="checkbox" /></label>
+      <p>
+        Use Hit to serve and return. The game moves your chair and picks a shot
+        for you.
+      </p>
+      <label
+        >Timing window<select id="window">
+          <option value="1">Standard</option>
+          <option value="1.5">Wide</option>
+          <option value="2">Extra wide</option>
+        </select></label
+      >
+      <details>
+        <summary>Keyboard controls</summary>
+        <p>
+          Select an action, then press a letter, number or Space. Reusing a key
+          swaps actions.
+        </p>
+        <div id="bindings"></div>
+      </details>
+      <label>High contrast<input id="contrast" type="checkbox" /></label>
+      <label
+        >Landing indicator<input id="landing" type="checkbox" checked
+      /></label>
+      <label>Shot power<input id="power" type="checkbox" checked /></label>
+      <label>Shuttle trail<input id="trail" type="checkbox" checked /></label>
+      <label>Dynamic camera<input id="dynamic" type="checkbox" /></label>
+      <label
+        >Incoming audio cue<input id="cues" type="checkbox" checked
+      /></label>
+      <label>Music<input id="music" type="checkbox" /></label>
       <label>Sound effects<input id="sound" type="checkbox" /></label>
       <form method="dialog"><button class="primary">Done</button></form>
     </dialog>
@@ -113,12 +188,17 @@
         directions for diagonal movement.
       </p>
       <p>
-        Press Space or tap Swing to practice a racket swing. Press Esc, P or the
-        pause button to pause.
+        Default keys are Space to serve or hit, 1 Smash, 2 Clear, 3 Drop, 4
+        Drive and 5 Defense. Aim left or right with movement. On serve, hold
+        Back for a shorter serve. Forward risks serving long. Esc or P pauses.
       </p>
       <p>
-        Play lets you explore your half of the court. In Training, roll into
-        each glowing ring. Rallies and scoring are coming later.
+        Use the left stick or D-pad on a gamepad. A hits, B smashes, X clears, Y
+        drops, LB drives, RB defends and Start pauses.
+      </p>
+      <p>
+        Return the shuttle as it drops near your racket. The ring shows its
+        predicted landing. Red means out. In Training, roll into each ring.
       </p>
       <form method="dialog"><button class="primary">Got it</button></form>
     </dialog>

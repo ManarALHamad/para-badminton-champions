@@ -210,7 +210,7 @@ export function arena(scene: T.Scene) {
   for (const s of [-1, 1]) {
     for (const x of [2.59, 3.03])
       box(lines, paint, x * s, 0.001, 0, 0.04, 0.002, 13.4)
-    for (const z of [1.98, 5.94, 6.68])
+    for (const z of [2, 5.92, 6.68])
       box(lines, paint, 0, 0.001, z * s, 6.1, 0.002, 0.04)
     box(lines, paint, 0, 0.001, 4.34 * s, 0.04, 0.002, 4.72)
     box(posts, '#123475', 3.08 * s, 0.104, 0, 0.28, 0.21, 0.69)
