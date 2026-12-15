@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -26,10 +26,13 @@
         <h1>Para Badminton<span>Champions</span></h1>
         <nav>
           <button id="play" class="primary">
-            <i data-icon="play"></i>Play<i data-icon="next"></i>
+            <i data-icon="play"></i>Play vs AI<i data-icon="next"></i>
           </button>
           <button id="training">
             <i data-icon="target"></i>Training<i data-icon="next"></i>
+          </button>
+          <button id="lan" disabled>
+            <i data-icon="keys"></i>LAN Multiplayer<i data-icon="next"></i>
           </button>
           <button disabled>
             <i data-icon="cup"></i>Championship<small>Coming soon</small>
@@ -75,23 +78,48 @@
         <div id="shots"></div>
       </section>
       <div id="hint"></div>
-      <div id="pad" aria-label="Movement">
-        <button data-key="ArrowUp" aria-label="Forward">
-          <i data-icon="up"></i>
-        </button>
-        <button data-key="ArrowLeft" aria-label="Left">
-          <i data-icon="left"></i>
-        </button>
-        <button data-key="ArrowDown" aria-label="Back">
-          <i data-icon="down"></i>
-        </button>
-        <button data-key="ArrowRight" aria-label="Right">
-          <i data-icon="right"></i>
-        </button>
+      <div id="pad" role="group" aria-label="Movement joystick">
+        <div id="knob"></div>
       </div>
       <button id="swing" aria-label="Swing racket">Swing</button>
+      <button id="heavy" aria-label="Heavy hit">Smash</button>
     </section>
-    <dialog id="setup" aria-label="Play">
+    <dialog id="lan-room" aria-label="LAN Multiplayer" closedby="any">
+      <h2 id="lan-title">LAN Multiplayer</h2>
+      <div id="lan-choices">
+        <p>
+          Play a singles match or practice together on the same trusted network.
+        </p>
+        <label>Room mode<select id="lan-format">
+          <option value="free" selected>Practice · Free movement</option>
+          <option value="quick">Quick match · First to 5</option>
+          <option value="standard">Standard · Best of 3</option>
+        </select></label>
+        <button id="lan-host" class="primary">Host Room</button>
+        <form id="lan-join-form">
+          <label for="lan-input">Room code</label>
+          <input
+            id="lan-input"
+            type="text"
+            maxlength="6"
+            required
+            pattern="[A-Fa-f0-9]{6}"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            placeholder="A1B2C3"
+          />
+          <button id="lan-join">Join Room</button>
+        </form>
+      </div>
+      <div id="lan-invite" hidden>
+        <p>Room code</p>
+        <code id="lan-code"></code>
+      </div>
+      <p id="lan-status" role="status"></p>
+      <button id="lan-back">Back</button>
+    </dialog>
+    <dialog id="setup" aria-label="Play" closedby="any">
       <h2>Singles</h2>
       <label
         >Difficulty<select id="difficulty">
@@ -115,76 +143,153 @@
       <button id="free">Free play</button>
       <form method="dialog"><button>Back</button></form>
     </dialog>
-    <dialog id="results" aria-labelledby="outcome">
+    <dialog id="results" aria-labelledby="outcome" closedby="any">
       <h2 id="outcome"></h2>
       <p id="summary"></p>
       <div id="scores"></div>
+      <p id="lan-rematch-status" role="status" hidden></p>
       <button class="primary" id="again">Play again</button
       ><button id="menu">Main menu</button>
     </dialog>
-    <dialog id="paused" aria-label="Paused">
+    <dialog id="paused" aria-label="Paused" closedby="any">
       <h2>Paused</h2>
       <button class="primary" id="resume">Resume</button>
       <button id="restart">Restart</button>
       <button id="options">Settings</button>
       <button id="exit">Main menu</button>
     </dialog>
-    <dialog id="preferences" aria-label="Settings">
-      <h2>Settings</h2>
-      <label
-        >Game speed<select id="speed">
-          <option value=".5">0.5×</option>
-          <option value=".75">0.75×</option>
-          <option value="1">1×</option>
-          <option value="1.25">1.25×</option>
-        </select></label
-      >
-      <label>Reduced motion<input id="reduced" type="checkbox" /></label>
-      <p>Use a fixed camera and skip transitions.</p>
-      <label>Simplified controls<input id="simple" type="checkbox" /></label>
-      <p>
-        Move left and right only. Your chair adjusts its depth automatically in
-        Training and singles.
-      </p>
-      <label>Automatic movement<input id="auto" type="checkbox" /></label>
-      <label>Single-button matches<input id="single" type="checkbox" /></label>
-      <p>
-        Use Hit to serve and return. The game moves your chair and picks a shot
-        for you.
-      </p>
-      <label
-        >Timing window<select id="window">
-          <option value="1">Standard</option>
-          <option value="1.5">Wide</option>
-          <option value="2">Extra wide</option>
-        </select></label
-      >
-      <details>
-        <summary>Keyboard controls</summary>
-        <p>
-          Select an action, then press a letter, number or Space. Reusing a key
-          swaps actions.
-        </p>
-        <div id="bindings"></div>
-      </details>
-      <label>High contrast<input id="contrast" type="checkbox" /></label>
-      <label
-        >Landing indicator<input id="landing" type="checkbox" checked
-      /></label>
-      <label>Shot power<input id="power" type="checkbox" checked /></label>
-      <label>Shuttle trail<input id="trail" type="checkbox" checked /></label>
-      <label>Dynamic camera<input id="dynamic" type="checkbox" /></label>
-      <label
-        >Incoming audio cue<input id="cues" type="checkbox" checked
-      /></label>
-      <label>Music<input id="music" type="checkbox" /></label>
-      <label>Sound effects<input id="sound" type="checkbox" /></label>
-      <form method="dialog"><button class="primary">Done</button></form>
+    <dialog id="preferences" aria-labelledby="settings-title" closedby="any">
+      <header class="settings-header">
+        <h2 id="settings-title">Settings</h2>
+        <p>Set your pace, controls, and court cues.</p>
+      </header>
+      <div class="settings-content">
+        <section
+          class="settings-group settings-gameplay"
+          aria-labelledby="settings-gameplay"
+        >
+          <h3 id="settings-gameplay">Gameplay</h3>
+          <label class="settings-row settings-speed">
+            <span>
+              <span id="speed-label">Game speed</span>
+              <span id="speed-help" class="settings-help">LAN matches use a shared 0.75× speed.</span>
+            </span>
+            <select
+              id="speed"
+              aria-labelledby="speed-label"
+              aria-describedby="speed-help"
+              autofocus
+            >
+              <option value=".5">0.5×</option>
+              <option value=".75" selected>0.75×</option>
+              <option value="1">1×</option>
+              <option value="1.25">1.25×</option>
+            </select>
+          </label>
+          <label class="settings-row">
+            Timing window
+            <select id="window">
+              <option value="1">Standard</option>
+              <option value="1.5">Wide</option>
+              <option value="2">Extra wide</option>
+            </select>
+          </label>
+        </section>
+        <section class="settings-group" aria-labelledby="settings-access">
+          <h3 id="settings-access">Controls &amp; accessibility</h3>
+          <label class="settings-row">
+            <span>
+              <span id="simple-label">Simplified controls</span>
+              <span id="simple-help" class="settings-help">
+                Move left and right only. Your chair adjusts its depth in
+                Training and singles.
+              </span>
+            </span>
+            <input
+              id="simple"
+              type="checkbox"
+              aria-labelledby="simple-label"
+              aria-describedby="simple-help"
+            />
+          </label>
+          <label class="settings-row">
+            Automatic movement<input id="auto" type="checkbox" />
+          </label>
+          <label class="settings-row">
+            <span>
+              <span id="single-label">Single-button matches</span>
+              <span id="single-help" class="settings-help">
+                Use Hit to serve and return. The game moves your chair and picks
+                your shot.
+              </span>
+            </span>
+            <input
+              id="single"
+              type="checkbox"
+              aria-labelledby="single-label"
+              aria-describedby="single-help"
+            />
+          </label>
+          <label class="settings-row">
+            <span>
+              <span id="reduced-label">Reduced motion</span>
+              <span id="reduced-help" class="settings-help">
+                Use a fixed camera and skip transitions.
+              </span>
+            </span>
+            <input
+              id="reduced"
+              type="checkbox"
+              aria-labelledby="reduced-label"
+              aria-describedby="reduced-help"
+            />
+          </label>
+          <label class="settings-row">
+            High contrast<input id="contrast" type="checkbox" />
+          </label>
+          <details class="settings-keys">
+            <summary>Keyboard controls</summary>
+            <p>
+              Choose an action, then press a letter, number, or Space. Reusing
+              a key swaps actions.
+            </p>
+            <div id="bindings"></div>
+          </details>
+        </section>
+        <section class="settings-group" aria-labelledby="settings-av">
+          <h3 id="settings-av">Audiovisual</h3>
+          <label class="settings-row">
+            Landing indicator<input id="landing" type="checkbox" checked />
+          </label>
+          <label class="settings-row">
+            Shot power<input id="power" type="checkbox" checked />
+          </label>
+          <label class="settings-row">
+            Shuttle trail<input id="trail" type="checkbox" checked />
+          </label>
+          <label class="settings-row">
+            Dynamic camera<input id="dynamic" type="checkbox" />
+          </label>
+          <label class="settings-row">
+            Incoming audio cue<input id="cues" type="checkbox" checked />
+          </label>
+          <label class="settings-row">
+            Music<input id="music" type="checkbox" />
+          </label>
+          <label class="settings-row">
+            Sound effects<input id="sound" type="checkbox" />
+          </label>
+        </section>
+      </div>
+      <form class="settings-footer" method="dialog">
+        <p>Changes save automatically.</p>
+        <button class="primary">Done</button>
+      </form>
     </dialog>
-    <dialog id="controls" aria-label="Controls">
+    <dialog id="controls" aria-label="Controls" closedby="any">
       <h2>Controls</h2>
       <p>
-        Use WASD, the arrow keys or the on-screen arrows to move. Hold two
+        Use WASD, the arrow keys or the on-screen joystick to move. Hold two
         directions for diagonal movement.
       </p>
       <p>

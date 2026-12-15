@@ -1,7 +1,7 @@
 ﻿import * as T from 'three'
 import { batch, mesh, oval, rod, glowMap } from './geometry'
 import type { athlete } from './athlete'
-import type { Match } from './match'
+import type { MatchFrame } from './matchFrame'
 import { strokes } from './flight'
 import { wheelchair } from './rules'
 import type { Chair } from './movement'
@@ -29,11 +29,11 @@ export function pose(a: Athlete, c: Chair, offset: number, angle: number) {
   a.pivot.quaternion.identity()
   a.bat.quaternion.copy(restBat)
 }
-function swing(a: Athlete, m: Match, offset: number) {
+function swing(a: Athlete, m: MatchFrame, offset: number): boolean {
   const ready = m.phase === 'Ready' || m.phase === 'Countdown'
   const stroke = strokes[ready ? 'Serve' : m.lastShot]
   const t = ready ? 0 : m.flight / stroke.swing
-  if (t > 1) return
+  if (t > 1) return false
   const p = ready ? m.ball : m.contactPoint
   direction
     .set(p.x + offset, p.y, p.z)
@@ -62,6 +62,7 @@ function swing(a: Athlete, m: Match, offset: number) {
   const ease = t * t * (3 - 2 * t)
   a.pivot.quaternion.slerp(rotation.identity(), ease)
   a.bat.quaternion.slerp(restBat, ease)
+  return true
 }
 function bird() {
   const g = new T.Group(),
@@ -169,7 +170,15 @@ export function matchView(
   const boxes = [tint(1.515, 6.32, 3.07, 0.76), tint(1.515, -6.32, 3.07, 0.76)]
   let track = 0,
     depth = 0
-  function draw(m: Match, v: Visuals, dt: number) {
+  // The local player's own swing, shown the moment they press: a miss still swings.
+  let flick = 0
+  const flickTime = 0.38
+  function punch() {
+    flick = flickTime
+  }
+  function draw(m: MatchFrame, v: Visuals, dt: number, guest = false) {
+    const local = guest ? rival : player
+    const remote = guest ? player : rival
     const b = m.ball,
       ready = m.phase === 'Ready' || m.phase === 'Countdown'
     if (!group.visible || ready) {
@@ -178,19 +187,31 @@ export function matchView(
     }
     group.visible = true
     const end = m.phase === 'Point' && m.switched ? -m.score.end : m.score.end
-    const offset = wheelchair.offset * end
+    const offset = m.free ? 0 : wheelchair.offset * end
+    lane.visible = !m.free
     lane.scale.x = end
     for (const box of boxes)
       box.visible = ready || (m.lastShot === 'Serve' && m.phase === 'Rally')
     const [c, r] = m.rig.chairs
-    pose(player, c, offset, 0)
-    pose(rival, r, offset, Math.PI)
-    swing((ready ? m.score.server : m.hitBy) ? rival : player, m, offset)
+    pose(local, c, offset, 0)
+    pose(remote, r, offset, Math.PI)
+    const striker = (ready ? m.score.server : m.hitBy) ? remote : local
+    const struck = swing(striker, m, offset)
+    if (flick > 0) {
+      if (!(struck && striker === local)) {
+        const u = 1 - flick / flickTime
+        const arc = Math.sin(u * Math.PI)
+        local.pivot.rotateX(-arc * 1.15)
+        local.bat.rotateX(-arc * 1.5)
+      }
+      flick = Math.max(0, flick - dt)
+    }
     const pos = shuttle.position.set(offset + b.x, b.y, b.z)
     const scale =
       (v.contrast ? 2.1 : 1.37) * Math.max(1, (1 / camera.aspect) * 0.75)
     shuttle.scale.setScalar(scale)
-    if (ready) direction.set(0.23, 1, 0).normalize()
+    if (ready || (m.free && m.phase === 'Point' && m.time > 0.9))
+      direction.set(0.23, 1, 0).normalize()
     else direction.set(-b.vx, -b.vy, -b.vz).normalize()
     shuttle.quaternion.setFromUnitVectors(up, direction)
     halo.position.copy(pos)
@@ -228,5 +249,5 @@ export function matchView(
     )
     camera.lookAt(offset + track * 0.25, 1.24, 2.12)
   }
-  return { group, draw }
+  return { group, draw, punch, swinging: () => flick > 0 }
 }

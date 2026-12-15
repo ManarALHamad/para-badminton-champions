@@ -1,4 +1,4 @@
-﻿import { test, expect } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 
 import { preview, type PreviewServer } from 'vite'
 let server: PreviewServer
@@ -37,11 +37,11 @@ for (const touch of [false, true]) {
     await expect(ring).toContainText('reached 0')
     if (touch) {
       const session = await page.context().newCDPSession(page)
-      const bounds = await page.locator('[data-key=ArrowRight]').boundingBox()
+      const bounds = await page.locator('#pad').boundingBox()
       if (!bounds) throw Error('Missing touch controls')
       await session.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
-        touchPoints: [{ x: bounds.x + 20, y: bounds.y + 20 }],
+        touchPoints: [{ x: bounds.x + bounds.width - 8, y: bounds.y + bounds.height / 2 }],
       })
       await expect(ring).toContainText('reached 1', { timeout: 12000 })
       await session.send('Input.dispatchTouchEvent', {

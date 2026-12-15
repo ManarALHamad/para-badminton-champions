@@ -1,6 +1,6 @@
 ﻿import RAPIER from '@dimforge/rapier3d-compat'
-import { dt } from './flight'
-import { sign, wheelchair, type Side } from './rules'
+import { dt } from './flight.ts'
+import { sign, wheelchair, type Side } from './rules.ts'
 export const targets = [
   [1.95, 2],
   [-2, 5.4],
@@ -13,6 +13,12 @@ const chair = () => ({ x: 0, z: 0, yaw: 0, speed: 0, left: 0, right: 0 })
 export type Chair = ReturnType<typeof chair>
 export const clamp = (v: number, lo = -1, hi = 1) =>
   Math.min(hi, Math.max(lo, v))
+// Keep the original 60 Hz acceleration/braking curve at the 120 Hz timestep.
+const inputResponse = 1 - Math.pow(1 - 0.26, dt * 60)
+function inputVelocity(current: number, desired: number) {
+  const next = current + (desired - current) * inputResponse
+  return desired === 0 && Math.abs(next) < 0.001 ? 0 : next
+}
 export async function movement() {
   await RAPIER.init()
   const world = new RAPIER.World({ x: 0, y: 0, z: 0 })
@@ -58,37 +64,55 @@ export async function movement() {
     }
   }
   const velocity = { x: 0, y: 0, z: 0 }
-  function drive(i: Side, x: number, z: number) {
+  function drive(i: Side, x: number, z: number, steered = i === 1) {
     if (Math.abs(z) < 0.07) z = 0
     if (Math.abs(x) < 0.07) x = 0
     const c = chairs[i],
       s = sign(i),
       len = Math.hypot(x, z)
-    // Pick the shorter turn between rolling forward and reversing.
-    let target = len > 0.04 ? Math.atan2(-x * s, -z * s) : 0
+    // Manual controls keep the chair facing the net, with the original sideways lean.
+    let target = steered
+      ? len > 0.04
+        ? Math.atan2(-x * s, -z * s)
+        : 0
+      : clamp(-x * s * 0.55, -0.5, 0.5)
     let direction = 1
-    if (Math.abs(target) > Math.PI / 2) {
+    if (steered && Math.abs(target) > Math.PI / 2) {
       target -= Math.sign(target) * Math.PI
       direction = -1
     }
-    if (Math.abs(target - c.yaw) > Math.PI * 0.501 && len > 0.04) {
+    if (steered && Math.abs(target - c.yaw) > Math.PI * 0.501 && len > 0.04) {
       target -= Math.sign(target - c.yaw) * Math.PI
       direction *= -1
     }
     target = clamp(target, -1.87, 1.87)
     const turn = clamp((target - c.yaw) * 11, -6, 6) * dt
     c.yaw += turn
-    const desired =
-      direction *
-      Math.min(1, len) *
-      3.65 *
-      Math.max(0, Math.cos(target - c.yaw))
-    c.speed += clamp(desired - c.speed, -13 * dt, 13 * dt)
-    velocity.x = -Math.sin(c.yaw) * c.speed * s
-    velocity.z = -Math.cos(c.yaw) * c.speed * s
+    const forwardX = -Math.sin(c.yaw) * s
+    const forwardZ = -Math.cos(c.yaw) * s
+    let roll: number
+    if (steered) {
+      const desired =
+        direction *
+        Math.min(1, len) *
+        3.65 *
+        Math.max(0, Math.cos(target - c.yaw))
+      c.speed += clamp(desired - c.speed, -13 * dt, 13 * dt)
+      roll = c.speed
+      velocity.x = forwardX * roll
+      velocity.z = forwardZ * roll
+    } else {
+      // Manual translation follows court axes; yaw and wheel turn are visual.
+      const current = bodies[i].linvel()
+      const rate = 3.45 / Math.max(1, len)
+      velocity.x = inputVelocity(current.x, x * rate)
+      velocity.z = inputVelocity(current.z, z * rate)
+      roll = velocity.x * forwardX + velocity.z * forwardZ
+      c.speed = (roll < 0 ? -1 : 1) * Math.hypot(velocity.x, velocity.z)
+    }
     bodies[i].setLinvel(velocity, true)
-    c.left += (-c.speed * dt + 0.365 * turn) / 0.32
-    c.right += (-c.speed * dt - 0.365 * turn) / 0.32
+    c.left += (-roll * dt + 0.365 * turn) / 0.32
+    c.right += (-roll * dt - 0.365 * turn) / 0.32
   }
   function integrate() {
     world.step()

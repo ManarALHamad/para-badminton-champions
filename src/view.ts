@@ -1,6 +1,7 @@
 ﻿import { matchView, pose, type Visuals } from './matchView'
-import type { Match } from './match'
+import type { MatchFrame } from './matchFrame'
 import type { Chair } from './movement'
+import type { LanSide } from './lan'
 import * as T from 'three'
 import { gsap } from 'gsap'
 import { arena } from './arena'
@@ -23,9 +24,11 @@ export function createView(canvas: HTMLCanvasElement) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(42, 1, 0.05, 58)
   const { surface, apron } = arena(scene)
-  const player = athlete(),
-    rival = athlete(true)
-  scene.add(player.root, rival.root)
+  const blue = athlete(),
+    red = athlete(true)
+  let player = blue,
+    rival = red
+  scene.add(blue.root, red.root)
   rival.root.position.set(-0.85, 0, -4.1)
   const marker = mesh(
     scene,
@@ -37,10 +40,17 @@ export function createView(canvas: HTMLCanvasElement) {
   let home = true,
     fixed = false,
     swing = 0,
-    dirty = true
-  const court = matchView(scene, camera, player, rival)
-  let current: Match | undefined, visual: Visuals | undefined
+    dirty = true,
+    lan = false,
+    peerX = 0,
+    peerZ = -4.6,
+    peerSwing = 0
+  const court = matchView(scene, camera, blue, red)
+  let current: MatchFrame | undefined, visual: Visuals | undefined
   let previousPhase = ''
+  const pixelBudgets = [2800000, 1400000, 700000, 400000]
+  let quality = 0,
+    slowFrames = 0
   const render = () => renderer.render(scene, camera)
   function frame() {
     const { x, z } = player.root.position
@@ -75,30 +85,40 @@ export function createView(canvas: HTMLCanvasElement) {
       )
     }
   }
-  function resize() {
-    camera.aspect = innerWidth / innerHeight
-    camera.updateProjectionMatrix()
-    renderer.setPixelRatio(
+  function sizeBuffer() {
+    renderer.setDrawingBufferSize(
+      innerWidth,
+      innerHeight,
       Math.min(
         devicePixelRatio,
         1.65,
-        Math.sqrt(2800000 / (innerWidth * innerHeight)),
+        Math.sqrt(pixelBudgets[quality] / (innerWidth * innerHeight)),
       ),
     )
-    renderer.setSize(innerWidth, innerHeight, false)
-    if (current && visual) court.draw(current, visual, 0)
+  }
+  function resize() {
+    camera.aspect = innerWidth / innerHeight
+    camera.updateProjectionMatrix()
+    sizeBuffer()
+    if (current && visual) court.draw(current, visual, 0, player === red)
     else frame()
     render()
   }
   window.addEventListener('resize', resize)
-  function reset(menu: boolean, reduced: boolean) {
+  function reset(menu: boolean, reduced: boolean, side: LanSide | null = null) {
     current = undefined
     court.group.visible = false
+    lan = side !== null
+    player = side === 'red' ? red : blue
+    rival = side === 'red' ? blue : red
+    peerX = 0
+    peerZ = -4.6
+    peerSwing = 0
     player.pivot.quaternion.identity()
     rival.pivot.quaternion.identity()
     player.bat.rotation.set(-0.19, 0, -0.47)
     rival.bat.rotation.set(-0.19, 0, -0.47)
-    rival.root.position.set(-0.85, 0, -4.1)
+    rival.root.position.set(lan ? peerX : -0.85, 0, lan ? peerZ : -4.1)
     rival.root.rotation.y = Math.PI
     home = menu
     fixed = reduced
@@ -107,6 +127,7 @@ export function createView(canvas: HTMLCanvasElement) {
     player.bat.rotation.x = -0.19
     player.root.position.set(menu ? -0.3 : 0, 0, menu ? 4.3 : 4.6)
     player.root.rotation.y = menu ? -0.25 : 0
+    player.root.visible = true
     rival.root.visible = !menu
     marker.visible = false
     resize()
@@ -124,9 +145,14 @@ export function createView(canvas: HTMLCanvasElement) {
     const pos = player.root.position
     const dx = x - pos.x,
       dz = z - pos.z
+    const peer = rival.root.position
+    const peerMoving =
+      lan && Math.abs(peerX - peer.x) + Math.abs(peerZ - peer.z) > 0.001
     if (
       !dirty &&
       !swing &&
+      !peerSwing &&
+      !peerMoving &&
       Math.abs(dx) + Math.abs(dz) < 1e-6 &&
       Math.abs(player.root.rotation.y - chair.yaw) < 0.001
     )
@@ -135,23 +161,53 @@ export function createView(canvas: HTMLCanvasElement) {
     pose(player, chair, 0, 0)
     swing = Math.max(0, swing - dt)
     player.bat.rotation.x = -0.19 - 1.65 * Math.sin((Math.PI * swing) / 0.38)
+    if (peerMoving) {
+      const px = T.MathUtils.damp(peer.x, peerX, 20, dt)
+      const pz = T.MathUtils.damp(peer.z, peerZ, 20, dt)
+      for (const wheel of rival.wheels)
+        wheel.rotateX(
+          (peer.z - pz + (peer.x - px) * Math.sign(wheel.position.x)) / 0.32,
+        )
+      peer.set(px, 0, pz)
+    }
+    if (peerSwing > 0) {
+      peerSwing = Math.max(0, peerSwing - dt)
+      rival.bat.rotation.x =
+        -0.19 - 1.65 * Math.sin((Math.PI * peerSwing) / 0.38)
+    }
     frame()
     render()
   }
   return {
-    draw(m: Match, v: Visuals, dt: number) {
+    framePace(ms: number) {
+      if (document.hidden || ms > 800) {
+        slowFrames = 0
+        return
+      }
+      if (quality >= pixelBudgets.length - 1) return
+      slowFrames = ms > 25 ? slowFrames + 1 : Math.max(0, slowFrames - 2)
+      if (slowFrames < 7) return
+      slowFrames = 0
+      quality++
+      // Drop the dynamic shadow pass only when resolution by itself isn't enough.
+      renderer.shadowMap.enabled = quality < 2
+      sizeBuffer()
+      dirty = true
+    },
+    draw(m: MatchFrame, v: Visuals, dt: number) {
       if (
         !dirty &&
         current === m &&
         previousPhase === m.phase &&
-        m.phase !== 'Rally'
+        m.phase !== 'Rally' &&
+        !court.swinging()
       )
         return
       previousPhase = m.phase
       dirty = false
       current = m
       visual = v
-      court.draw(m, v, dt)
+      court.draw(m, v, dt, player === red)
       render()
     },
     dispose() {
@@ -177,8 +233,18 @@ export function createView(canvas: HTMLCanvasElement) {
     },
     reset,
     update,
+    peer(x: number, z: number, swing: boolean) {
+      peerX = x
+      peerZ = z
+      if (swing) peerSwing = 0.38
+    },
     hit() {
       swing = 0.38
+    },
+    // Local swing in a match room: plays at once, even when nothing is in reach.
+    swingNow() {
+      court.punch()
+      dirty = true
     },
     target(point: number[]) {
       dirty = true

@@ -1,4 +1,4 @@
-﻿import { type Position, type Side, sign } from './rules'
+﻿import { type Position, type Side, sign } from './rules.ts'
 
 export const dt = 1 / 120
 export const shots = [
@@ -101,7 +101,7 @@ export function launch(
 }
 export function predict(b: Bird) {
   const p = { ...b }
-  let intercept = { x: p.x, z: p.z, time: 0 },
+  let intercept = { x: p.x, y: p.y, z: p.z, time: 0 },
     event: ReturnType<typeof advance> = null
   for (let i = 1; i < 600; i++) {
     event = advance(p)
@@ -112,7 +112,7 @@ export function predict(b: Bird) {
       Math.abs(p.z) >= 1.93 &&
       p.z * p.vz > 0
     )
-      intercept = { x: p.x, z: p.z, time: i * dt }
+      intercept = { x: p.x, y: p.y, z: p.z, time: i * dt }
     if (event) break
   }
   return { landing: p, intercept, event }

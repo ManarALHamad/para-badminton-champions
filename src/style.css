@@ -1,4 +1,4 @@
-﻿@import '@fontsource/anton/latin-400.css';
+@import '@fontsource/anton/latin-400.css';
 
 :root {
   font-family: Arial, sans-serif;
@@ -292,10 +292,98 @@ label {
   font-weight: bold;
   min-height: 48px;
 }
-input {
+dialog input[type='checkbox'] {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  flex: none;
   accent-color: var(--lime);
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
+  margin: 0 0 0 12px;
+  border: 1px solid #8ca4ca;
+  border-radius: 7px;
+  background: #081632bd;
+  cursor: pointer;
+}
+dialog input[type='checkbox']:checked {
+  border-color: var(--lime);
+  background: var(--lime);
+}
+dialog input[type='checkbox']:checked::after {
+  content: '';
+  width: 12px;
+  height: 7px;
+  border: solid #081632;
+  border-width: 0 0 3px 3px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+dialog :is(select, input):focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  dialog input[type='checkbox'] {
+    appearance: auto;
+  }
+  dialog input[type='checkbox']:checked::after {
+    content: none;
+  }
+}
+#lan-join-form label {
+  min-height: 0;
+  margin: 14px 0 8px;
+}
+#lan-input {
+  width: 100%;
+  height: 50px;
+  padding: 0 14px;
+  border: 1px solid #b4cfff4a;
+  border-radius: 10px;
+  background: #081632bd;
+  color: white;
+  font:
+    700 16px ui-monospace,
+    Consolas,
+    monospace;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  caret-color: var(--lime);
+}
+#lan-input::placeholder {
+  color: #95a9c7;
+  opacity: 1;
+}
+#lan-input:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
+#lan-input:disabled {
+  opacity: 0.55;
+}
+#lan-invite {
+  margin-bottom: 14px;
+  padding: 16px 10px;
+  text-align: center;
+  border: 1px solid #c0ff3459;
+  border-radius: 12px;
+  background: #081632bd;
+}
+#lan-invite p {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+#lan-code {
+  color: var(--lime);
+  font:
+    700 clamp(24px, 8vw, 42px) / 1.1 ui-monospace,
+    Consolas,
+    monospace;
+  letter-spacing: 0.13em;
+  user-select: all;
 }
 p {
   color: #cfdbed;
@@ -330,21 +418,46 @@ p {
   position: absolute;
   bottom: 6%;
   left: 4%;
-  grid-template-columns: repeat(3, clamp(46px, 7vw, 64px));
-  gap: 4px;
-}
-#pad button {
+  width: clamp(120px, 30vmin, 170px);
   aspect-ratio: 1;
-  padding: 0;
+  border-radius: 50%;
+  background: radial-gradient(#0d2a5a99 0 58%, #06122bcc 59%);
+  border: 2px solid #8fb3e866;
+  pointer-events: auto;
+  touch-action: none;
 }
-#pad button:first-child {
-  grid-column: 2;
+#pad::before,
+#pad::after {
+  content: '';
+  position: absolute;
+  inset: 50% 14% auto;
+  height: 2px;
+  background: #8fb3e833;
 }
-#pad button:nth-child(2) {
-  grid-column: 1;
+#pad::after {
+  inset: 14% auto 14% 50%;
+  width: 2px;
+  height: auto;
 }
-#pad button:active {
-  background: #375d8f;
+#pad.simple::after {
+  display: none;
+}
+#knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46%;
+  aspect-ratio: 1;
+  margin: -23% 0 0 -23%;
+  border-radius: 50%;
+  background: #cfe3ff;
+  border: 3px solid #375d8f;
+  box-shadow: 0 3px 10px #0008;
+  pointer-events: none;
+}
+#pad.active #knob {
+  background: #b7f34a;
+  border-color: #6c9a1a;
 }
 #swing {
   position: absolute;
@@ -356,7 +469,7 @@ p {
 }
 @media (any-pointer: coarse), (max-width: 850px) {
   #pad {
-    display: grid;
+    display: block;
   }
   #swing {
     display: flex;
@@ -443,13 +556,6 @@ p {
   }
 }
 
-#pad.simple button:first-child,
-#pad.simple button:nth-child(3) {
-  display: none;
-}
-#pad.simple button:last-child {
-  grid-column: 2;
-}
 
 /* Singles match overlay */
 #setup p {
@@ -457,26 +563,7 @@ p {
 }
 dialog select {
   max-width: 65%;
-  padding: 0 7px;
-}
-#preferences form {
-  position: sticky;
-  bottom: -1px;
-  background: #0b162c;
-}
-#preferences p {
-  font-size: 14px;
-}
-summary {
-  cursor: pointer;
-  color: var(--lime);
-  padding: 14px 0;
-  font-weight: bold;
-}
-#bindings button {
-  width: auto;
-  height: 40px;
-  margin: 3px 0;
+  padding: 0 12px;
 }
 #scores div {
   display: flex;
@@ -646,7 +733,6 @@ kbd {
   #game.match #pad {
     bottom: 12px;
     left: 12px;
-    grid-template-columns: repeat(3, clamp(44px, 6vw, 58px));
   }
   #meter {
     bottom: 172px;
@@ -682,7 +768,6 @@ kbd {
 @media (max-width: 360px) {
   #game.match #pad {
     left: 4px;
-    gap: 2px;
   }
   #shots,
   #game.match #swing {
@@ -690,5 +775,184 @@ kbd {
   }
 }
 #preferences {
-  scroll-padding-bottom: 72px;
+  --settings-edge: clamp(12px, 3vw, 24px);
+  --settings-ink: #b8c9df;
+  --settings-line: #304461;
+  width: min(740px, calc(100% - 20px));
+  max-width: none;
+  max-height: calc(100% - 20px);
+  max-height: calc(100dvh - 20px);
+  padding: 0;
+  overflow: hidden;
+  background: #0b162c;
+  border-radius: 16px;
+}
+#preferences[open] {
+  display: flex;
+  flex-direction: column;
+}
+#preferences .settings-header {
+  display: block;
+  padding: 16px var(--settings-edge) 13px;
+  border-bottom: 1px solid var(--settings-line);
+  background: #12213a;
+}
+#preferences h2 {
+  margin: 0 0 2px 3px;
+  font-size: clamp(28px, 5vw, 38px);
+  line-height: 1.15;
+  letter-spacing: 0.025em;
+}
+#preferences p,
+#preferences .settings-help {
+  margin: 0;
+  color: var(--settings-ink);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+#preferences .settings-content {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 12px;
+  padding: 12px var(--settings-edge);
+}
+#preferences .settings-group {
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--settings-line);
+  border-radius: 10px;
+  background: #101e35;
+}
+#preferences h3 {
+  margin: 0;
+  padding: 11px 0 9px;
+  color: var(--lime);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+#preferences .settings-gameplay {
+  grid-column: 1 / -1;
+}
+#preferences .settings-row {
+  gap: 8px;
+  min-height: 44px;
+  padding: 7px 0;
+  border-top: 1px solid var(--settings-line);
+  font-size: 0.9375rem;
+}
+#preferences .settings-row:has(input) {
+  cursor: pointer;
+}
+#preferences .settings-row:hover {
+  background: #162740;
+}
+#preferences .settings-help {
+  display: block;
+  margin-top: 3px;
+  font-weight: 400;
+}
+#preferences select {
+  flex: none;
+  width: 8.5rem;
+  max-width: 52%;
+  padding-inline: 9px;
+  border-radius: 7px;
+  background: #0b162c;
+}
+#preferences .settings-speed {
+  background: #162740;
+}
+#preferences #speed {
+  border-color: #a8cd56;
+  color: var(--lime);
+}
+#preferences #speed option {
+  color: white;
+}
+#preferences .settings-keys {
+  border-top: 1px solid var(--settings-line);
+}
+#preferences summary {
+  min-height: 44px;
+  padding-block: 13px;
+  color: var(--lime);
+  cursor: pointer;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+#preferences summary:focus-visible,
+#preferences button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+#preferences #bindings {
+  margin: 7px 0;
+}
+#preferences #bindings label {
+  gap: 8px;
+  min-height: 46px;
+  border-top: 1px solid var(--settings-line);
+  font-size: 0.875rem;
+}
+#preferences #bindings button {
+  width: auto;
+  min-width: 62px;
+  height: 44px;
+  margin: 2px 0;
+  font-size: 0.8125rem;
+}
+#preferences .settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px var(--settings-edge);
+  border-top: 1px solid var(--settings-line);
+  background: #12213a;
+}
+#preferences .settings-footer button {
+  width: auto;
+  min-width: 104px;
+  height: 44px;
+  margin: 0;
+}
+@media (max-width: 580px) {
+  #preferences .settings-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Free-roam LAN practice: two hits, no shot grid */
+#heavy {
+  display: none;
+}
+#game.free #shots {
+  display: none !important;
+}
+@media (min-width: 991px) and (pointer: fine) {
+  #game.free.match #swing {
+    left: auto;
+    right: 4%;
+  }
+}
+@media (any-pointer: coarse), (max-width: 850px) {
+  #game.free #heavy {
+    display: flex;
+    position: absolute;
+    right: 12px;
+    bottom: 68px;
+    width: 66px;
+    height: 46px;
+    padding: 0 4px;
+    font-size: 12px;
+    line-height: 1.1;
+    text-align: center;
+  }
 }

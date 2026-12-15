@@ -1,6 +1,7 @@
-﻿import { bindings, keyLabel, configureKeys } from './controls'
+﻿import { bindings, keyLabel, configureKeys, onPress } from './controls'
 import { shots, type Shot } from './flight'
-import type { Match } from './match'
+import type { MatchFrame } from './matchFrame'
+import type { LanSide } from './lan'
 export const el = (id: string) => document.getElementById(id)!
 export const input = (id: string) => el(id) as HTMLInputElement
 export const dialog = (id: string) => el(id) as HTMLDialogElement
@@ -68,17 +69,25 @@ export function preferences() {
 }
 export function matchHud(hit: (s: Shot | null) => void) {
   let previousServer = -1
+  let names = ['You', 'Alex']
+  let network = false
   const mode = el('mode'),
     buttons = el('shots'),
     swing = el('swing')
   const meter = el('meter').querySelector('progress')!
   for (const shot of shots.slice(1)) {
     const b = document.createElement('button')
-    b.onclick = () => hit(shot)
+    onPress(b, () => hit(shot))
     b.dataset.shot = shot
     buttons.append(b)
   }
-  function setup(m: Match | null) {
+  function setup(m: MatchFrame | null, side: LanSide | null = null) {
+    network = side !== null
+    names = side
+      ? side === 'red'
+        ? ['Red (You)', 'Blue']
+        : ['Blue (You)', 'Red']
+      : ['You', 'Alex']
     el('game').classList.toggle('match', !!m)
     el('hud').hidden = el('retry').hidden = !m
     el('hint').hidden = !!m
@@ -90,7 +99,7 @@ export function matchHud(hit: (s: Shot | null) => void) {
     previousServer = -1
     mode.innerHTML =
       '<div class="matchInfo" id="round"></div>' +
-      ['You', 'Alex']
+      names
         .map(
           (name, i) =>
             '<div class="line"><span id="server' +
@@ -107,18 +116,18 @@ export function matchHud(hit: (s: Shot | null) => void) {
     update(m)
   }
   function refresh() {
-    const single = input('single').checked
-    buttons.hidden = single
+    const single = !network && input('single').checked
+    buttons.hidden = single || el('game').classList.contains('free')
     el('pad').hidden =
       el('game').classList.contains('match') &&
-      (single || input('auto').checked)
+      (single || (!network && input('auto').checked))
     meter.hidden = !input('power').checked
     for (const button of Array.from(buttons.children) as HTMLButtonElement[]) {
       const shot = button.dataset.shot as keyof typeof bindings
       button.innerHTML = '<kbd>' + keyLabel(bindings[shot]) + '</kbd>' + shot
     }
   }
-  function update(m: Match) {
+  function update(m: MatchFrame) {
     const s = m.score
     label(
       'round',
@@ -143,7 +152,7 @@ export function matchHud(hit: (s: Shot | null) => void) {
     if (m.phase === 'Countdown') note = String(Math.ceil(3 - m.time))
     else if (m.phase === 'Point') note = m.message
     else if (m.phase === 'Ready')
-      note = serve ? 'Serve · ' + key + ' / Hit' : 'Alex serves'
+      note = serve ? 'Serve · ' + key + ' / Hit' : names[1] + ' serves'
     else if (m.phase === 'Rally') {
       if (!m.receiver && m.forecast) {
         const remaining = m.forecast.intercept.time - m.flight
@@ -156,27 +165,40 @@ export function matchHud(hit: (s: Shot | null) => void) {
     }
     label('call', note)
     el('call').classList.toggle('hot', note === 'Hit now' || serve)
-    label('swing', serve ? 'Serve' : 'Hit')
+    label('swing', serve ? (m.free ? 'Short serve' : 'Serve') : 'Hit')
+    label('heavy', serve ? 'Deep serve' : 'Smash')
     if (swing.getAttribute('aria-label') !== swing.textContent)
       swing.setAttribute('aria-label', swing.textContent!)
-    label('grade', m.feedback || key + ' · Hit')
+    label(
+      'grade',
+      m.feedback ||
+        (m.free
+          ? matchMedia('(pointer: fine)').matches
+            ? 'Click · light   Right-click · heavy'
+            : 'Hit · light   Smash · heavy'
+          : key + ' · Hit'),
+    )
     if (meter.value !== m.power) meter.value = m.power
     if (meter.title !== 'Power ' + m.power + '%')
       meter.title = 'Power ' + m.power + '%'
   }
-  function result(m: Match) {
-    label('outcome', m.score.winner === 0 ? 'Victory' : 'Alex wins')
+  function result(m: MatchFrame) {
+    label('outcome', m.score.winner === 0 ? 'Victory' : names[1] + ' wins')
     label('summary', m.message + ' · ' + m.strokesPlayed + ' strokes')
     el('scores').innerHTML = m.score.history
       .map(
         ([a, b], i) =>
           '<div>Game ' +
           (i + 1) +
-          '<strong>You ' +
+          '<strong>' +
+          names[0] +
+          ' ' +
           a +
           ' – ' +
           b +
-          ' Alex</strong></div>',
+          ' ' +
+          names[1] +
+          '</strong></div>',
       )
       .join('')
     dialog('results').showModal()

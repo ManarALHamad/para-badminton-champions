@@ -1,4 +1,4 @@
-﻿import { bindControls } from './controls'
+﻿import { bindControls, onPress } from './controls'
 import './style.css'
 import {
   createIcons,
@@ -26,6 +26,8 @@ import { el, input, dialog, preferences, matchHud } from './interface'
 import type { Match, Effect } from './match'
 import type { Difficulty } from './opponent'
 import type { Shot } from './flight'
+import { bindLan, type LanSide } from './lan'
+import { perspective, type MatchFrame } from './matchFrame'
 const sound = input('sound'),
   speed = input('speed')
 const { save, aid, visual } = preferences()
@@ -92,9 +94,41 @@ async function boot() {
     last = 0,
     request = 0,
     venue = 0,
-    match: Match | null = null
-  const controls = bindControls(() => playing, pause, hit)
+    match: Match | null = null,
+    lanSide: LanSide | null = null,
+    lanMatch = false,
+    networkFrame: MatchFrame | null = null,
+    networkHud = false,
+    lastPoseSent = 0
+  const controls = bindControls(
+    () => playing,
+    pause,
+    hit,
+    () => {
+      if (lanSide) controls.clear()
+      else pause()
+    },
+  )
   const hud = matchHud(hit)
+  const lan = bindLan({
+    venue: () => venue,
+    ready: (arena, side, format) => {
+      lanSide = side
+      lanMatch = format !== 'practice'
+      view.venue(arena)
+      start('lan')
+    },
+    lobby: home,
+    peer: ({ x, z, swing }) => view.peer(-x, -z, Boolean(swing)),
+    frame: (frame) => {
+      if (!lanMatch) return
+      networkFrame = perspective(frame, lanSide === 'red' ? 1 : 0)
+    },
+    rematch: () => {
+      el('lan-rematch-status').hidden = false
+      el('lan-rematch-status').textContent = 'Waiting for the other player…'
+    },
+  })
   function play(name: Effect | 'click') {
     if (sound.checked && (name !== 'incoming' || input('cues').checked))
       desk.play(name)
@@ -114,18 +148,44 @@ async function boot() {
   }
   function target() {
     if (training) view.target(targets[stage % targets.length])
-    el('mode').textContent = training
-      ? 'Training · Rings reached ' + stage
-      : 'Free play'
+    el('mode').textContent = lanSide
+      ? `LAN · You are ${lanSide === 'red' ? 'Red' : 'Blue'}`
+      : training
+        ? 'Training · Rings reached ' + stage
+        : 'Free play'
   }
   function tick(now: number) {
     if (!playing) return
+    const frameMs = now - last
+    view.framePace(frameMs)
     const dt =
-      Math.min(0.15, Math.max(0, (now - last) / 1000)) * Number(speed.value)
+      Math.min(0.15, Math.max(0, frameMs / 1000)) *
+      (lanSide ? 1 : Number(speed.value))
     last = now
     const { x, z } = controls.read()
     if (!playing) return
-    if (match) {
+    if (lanMatch) {
+      if (now - lastPoseSent >= 33) {
+        lastPoseSent = now
+        lan.input(x, z)
+      }
+      if (networkFrame) {
+        if (!networkHud) {
+          el('game').classList.toggle('free', Boolean(networkFrame.free))
+          hud.setup(networkFrame, lanSide)
+          hud.refresh()
+          el('retry').hidden = true
+          networkHud = true
+        }
+        view.draw(networkFrame, visual, dt)
+        hud.update(networkFrame)
+        if (networkFrame.phase === 'Result') {
+          stop()
+          hud.result(networkFrame)
+          return
+        }
+      }
+    } else if (match) {
       match.step(dt, x, z, aid)
       view.draw(match, visual, dt)
       hud.update(match)
@@ -148,10 +208,15 @@ async function boot() {
         play('point')
       }
       view.update(dt, pos)
+      if (lanSide && now - lastPoseSent >= 50) {
+        lastPoseSent = now
+        lan.send({ x: pos.x, z: pos.z })
+      }
     }
     desk.loops(
       input('music').checked,
       sound.checked &&
+        !lanMatch &&
         (!match || match.phase === 'Rally') &&
         Math.abs(rig.chairs[0].speed) > 0.35,
     )
@@ -170,12 +235,22 @@ async function boot() {
     last = performance.now()
     request = requestAnimationFrame(tick)
   }
-  function start(mode: 'match' | 'training' | 'free') {
+  function start(mode: 'match' | 'training' | 'free' | 'lan') {
     stop()
     dialog('setup').close()
+    dialog('lan-room').close()
     dialog('results').close()
+    if (mode !== 'lan') lanSide = null
+    if (mode !== 'lan') lanMatch = false
+    el('game').classList.remove('free')
+    networkFrame = null
+    networkHud = false
+    el('lan-rematch-status').hidden = true
+    ;(el('again') as HTMLButtonElement).disabled = false
+    lastPoseSent = 0
     training = mode === 'training'
     stage = 0
+    el('restart').hidden = mode === 'lan'
     el('game').hidden = false
     el('home').hidden = true
     rig.reset()
@@ -188,7 +263,7 @@ async function boot() {
             play,
           )
         : null
-    view.reset(false, visual.reduced)
+    view.reset(false, visual.reduced, lanSide)
     hud.setup(match)
     if (match) view.draw(match, visual, 0)
     else target()
@@ -202,6 +277,7 @@ async function boot() {
   }
   function pause() {
     if (!playing) return
+    if (lanMatch) lan.input(0, 0)
     stop()
     dialog('paused').showModal()
   }
@@ -210,12 +286,23 @@ async function boot() {
     dialog('paused').close()
     dialog('results').close()
     match = null
+    lanSide = null
+    lanMatch = false
+    networkFrame = null
     el('home').hidden = false
     el('game').hidden = true
+    view.venue(venue)
     view.reset(true, visual.reduced)
   }
   function hit(shot: Shot | null) {
     if (!playing) return
+    if (lanMatch) {
+      const { x, z } = controls.state
+      view.swingNow()
+      lan.hit(shot, x, z)
+      return
+    }
+    if (match) view.swingNow()
     if (match)
       match.press(
         shot,
@@ -225,6 +312,10 @@ async function boot() {
       )
     else {
       view.hit()
+      if (lanSide) {
+        const { x, z } = rig.chairs[0]
+        lan.send({ x, z, swing: true })
+      }
       play('Drive')
     }
   }
@@ -238,10 +329,12 @@ async function boot() {
   el('play').onclick = () => dialog('setup').showModal()
   el('training').onclick = () => start('training')
   el('free').onclick = () => start('free')
-  el('start').onclick =
-    el('again').onclick =
-    el('retry').onclick =
-      () => start('match')
+  el('start').onclick = el('retry').onclick = () => start('match')
+  el('again').onclick = () => {
+    if (!lanMatch) return start('match')
+    lan.replay()
+    ;(el('again') as HTMLButtonElement).disabled = true
+  }
   el('pause').onclick = pause
   el('resume').onclick = resume
   dialog('paused').oncancel = (e) => {
@@ -250,12 +343,29 @@ async function boot() {
   }
   dialog('results').oncancel = (e) => {
     e.preventDefault()
+    lan.disconnect()
     home()
   }
   el('restart').onclick = () =>
     start(match ? 'match' : training ? 'training' : 'free')
-  el('exit').onclick = el('menu').onclick = home
-  el('swing').onclick = () => hit(null)
+  el('exit').onclick = el('menu').onclick = () => {
+    lan.disconnect()
+    home()
+  }
+  onPress(el('swing'), () => hit(null))
+  onPress(el('heavy'), () => hit('Smash'))
+  // Free-roam LAN rooms: left click is a light hit, right click a heavy hit.
+  const freeMouse = () => lanMatch && playing && Boolean(networkFrame?.free)
+  window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || !freeMouse()) return
+    if ((e.target as Element).closest('button, dialog, a, input, select, label'))
+      return
+    if (e.button === 0) hit(null)
+    else if (e.button === 2) hit('Smash')
+  })
+  window.addEventListener('contextmenu', (e) => {
+    if (freeMouse()) e.preventDefault()
+  })
   document.addEventListener('click', (e) => {
     if (
       (e.target as Element).closest(
@@ -267,6 +377,7 @@ async function boot() {
   window.addEventListener('pagehide', (e) => {
     if (!e.persisted) {
       stop()
+      lan.disconnect()
       view.dispose()
       rig.dispose()
       desk.dispose()

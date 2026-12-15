@@ -1,6 +1,6 @@
 ﻿# Para Badminton Champions
 
-Phase 2 adds single-player wheelchair singles against Alex, a computer-controlled opponent. The existing practice court, ring drill, arena colors, fullscreen and accessibility settings remain available. The app runs locally in a browser. It has no account system, backend, multiplayer or tournament mode.
+Play wheelchair singles against Alex, a computer-controlled opponent, or enter a two-player LAN practice room. The solo practice court, ring drill, arena colors, fullscreen and accessibility settings remain available. No account is required.
 
 ## Run locally
 
@@ -13,15 +13,32 @@ npm run dev
 
 Open the URL printed by Vite. To try a device on the same trusted network, run `npm run dev -- --host` and open the network URL on the device.
 
+## LAN Multiplayer menu
+
+- **Play vs AI** is on the main menu and opens the singles setup. It does not create a room or require another device. Choose a difficulty and format, then start the match.
+- Choose **Quick match** (first to 5), **Standard** (best of three), or **Practice** before choosing **Host Room**. Share the six-character code, then have the other player use **Join Room**. The host wears blue and the guest wears red. Quick and Standard share serves, rallies, faults and scoring at 0.75×. Both players must choose Play again for a rematch. Practice has movement and swings without a score.
+- To try across two devices, follow **LAN setup requirements** below. On the same computer, two browser tabs on `localhost` also work.
+
+### LAN setup requirements
+
+1. **Same network.** The host and every player must be on the same Wi‑Fi or wired network. Guest, venue and office networks often isolate devices from each other and will not work.
+2. **Windows network profile set to Private** on the host (Settings → Network & internet → Wi‑Fi → your network → Network profile type → Private). Do not use this on a Public network.
+3. **Host the game on the host's own LAN IP.** Find it with `ipconfig` (the IPv4 address of the Wi‑Fi adapter, for example `192.168.100.230`). It changes with each network. On the host run `npm run build`, then `npm exec -- vite preview --host <host-ip> --port 5175 --strictPort`.
+4. **Everyone opens `http://<host-ip>:5175/`, including the host.** Do not use `localhost` for a shared room: it is a separate server and a different address. The server rejects connections whose address does not match the one it was reached on.
+5. **Firewall.** If another device cannot connect (`Test-NetConnection <host-ip> -Port 5175` returns `False`), allow inbound TCP 5175 on the Private profile only, from an administrator PowerShell, for example: `New-NetFirewallRule -DisplayName "Para Badminton LAN" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5175 -Profile Private`. Do not turn the firewall off.
+6. **Rebuild or restart after code changes.** The room server loads when Vite starts, so restart it after changing server code.
+7. **Keep it local.** Use only a trusted network, plain HTTP, no port forwarding and no public exposure. The room relay needs the Vite dev or preview server; a static copy of the build cannot host rooms.
+8. **Competitions and events.** Venue Wi‑Fi usually blocks device-to-device traffic. Use a dedicated router with the host laptop on it, or host the game and room server on the internet over HTTPS, and test with both devices beforehand.
+
 ## Play a rally
 
-1. Select **Play**, then choose Easy, Medium or Hard. Quick is one game to five. Standard is best of three games to 21. Choose **Automatic movement** if you want to focus on timing.
+1. Select **Play vs AI**, then choose Easy, Medium or Hard. Quick is one game to five. Standard is best of three games to 21. Choose **Automatic movement** if you want to focus on timing.
 2. Select **Start match**. The dot on the scoreboard marks the server. After the countdown, use **Serve** or Space. Both chairs stay still until contact.
 3. Aim for the bright lane. Hold left or right at contact to direct the shot. With no directional input the game aims away from Alex. Back shortens the serve. Holding Forward drives it beyond the long service line if Alex leaves it.
 4. Move toward the incoming shuttle. The optional ring predicts where it will land. Red means out. Position the chair slightly behind the interception point and press a shot as the shuttle drops into reach. Hit automatically chooses a clear or drop. Timing closer to contact improves placement and power. The meter shows the last launch speed relative to a full-power stroke.
 5. The rally winner serves next. At the end of a match, review the scores and choose Play again or Main menu.
 
-**Play → Free play** retains the original movement sandbox. **Training** cycles through six ring positions. These practice modes use the full width of the player's half and a practice swing. The shuttle and scoring are active in singles.
+**Play vs AI → Free play** retains the original movement sandbox. **Training** cycles through six ring positions. These practice modes use the full width of the player's half and a practice swing. The shuttle and scoring are active in singles.
 
 ## Default controls
 

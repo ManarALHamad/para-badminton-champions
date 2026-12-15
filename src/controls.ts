@@ -21,6 +21,16 @@ const aliases: Partial<Record<Action, string>> = {
   Right: 'ArrowRight',
   Pause: 'Escape',
 }
+// Fire on pointerdown: a tap made while another finger holds the joystick
+// never produces a click on touch screens. Keyboard activation still clicks.
+export function onPress(button: HTMLElement, fn: () => void) {
+  button.onpointerdown = (e) => {
+    if (e.button === 0) fn()
+  }
+  button.onclick = (e) => {
+    if (e.detail === 0) fn()
+  }
+}
 export function keyLabel(key: string) {
   return key.replace(/^Key|^Digit/, '')
 }
@@ -80,20 +90,20 @@ export function bindControls(
   active: () => boolean,
   pause: () => void,
   hit: (shot: Shot | null) => void,
+  onBlur = pause,
 ) {
-  const held = new Set<string>(),
-    touches = new Map<number, string>()
+  const held = new Set<string>()
+  const stick = { x: 0, z: 0 }
   const state = { x: 0, z: 0 }
   let buttons = 0
   function clear() {
     held.clear()
-    touches.clear()
+    stick.x = stick.z = 0
+    resetStick()
     state.x = state.z = 0
   }
   function down(a: Action) {
-    if (held.has(bindings[a]) || held.has(aliases[a]!)) return 1
-    for (const dir of touches.values()) if (dir === aliases[a]) return 1
-    return 0
+    return held.has(bindings[a]) || held.has(aliases[a]!) ? 1 : 0
   }
   let gamepads = true
   function read() {
@@ -118,13 +128,15 @@ export function bindControls(
       down('Left') +
       axis(0) +
       ((next >> 15) & 1) -
-      ((next >> 14) & 1)
+      ((next >> 14) & 1) +
+      stick.x
     state.z =
       down('Back') -
       down('Forward') +
       axis(1) +
       ((next >> 13) & 1) -
-      ((next >> 12) & 1)
+      ((next >> 12) & 1) +
+      stick.z
     if (pressed & 512) pause()
     else if (pressed & 1) hit(null)
     else for (let i = 1; i <= 5; i++) if (pressed & (1 << i)) hit(shots[i])
@@ -147,20 +159,58 @@ export function bindControls(
         if (shot !== 'Serve' && bindings[shot] === e.code) hit(shot)
   })
   window.addEventListener('keyup', (e) => held.delete(e.code))
-  window.addEventListener('blur', pause)
+  window.addEventListener('blur', onBlur)
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pause()
+    if (document.hidden) onBlur()
   })
-  document.querySelectorAll<HTMLButtonElement>('[data-key]').forEach((b) => {
-    b.onpointerdown = (e) => {
-      b.setPointerCapture(e.pointerId)
-      touches.set(e.pointerId, b.dataset.key!)
+  const pad = document.getElementById('pad'),
+    knob = document.getElementById('knob')
+  let stickId = -1
+  function resetStick() {
+    stickId = -1
+    stick.x = stick.z = 0
+    if (knob) knob.style.transform = ''
+    pad?.classList.remove('active')
+  }
+  function move(e: PointerEvent) {
+    if (!pad || !knob || e.pointerId !== stickId) return
+    const r = pad.getBoundingClientRect(),
+      reach = r.width / 2,
+      travel = reach * 0.62
+    let dx = e.clientX - (r.left + reach),
+      dy = e.clientY - (r.top + r.height / 2)
+    const len = Math.hypot(dx, dy)
+    if (len > travel) {
+      dx = (dx * travel) / len
+      dy = (dy * travel) / len
     }
-    b.onlostpointercapture =
-      b.onpointerup =
-      b.onpointercancel =
-        (e) => touches.delete(e.pointerId)
-    b.oncontextmenu = (e) => e.preventDefault()
-  })
+    // Simple mode only steers left and right, so the knob slides on one axis.
+    if (pad.classList.contains('simple')) dy = 0
+    knob.style.transform = `translate(${dx}px,${dy}px)`
+    const axis = (v: number) => {
+      const n = v / travel
+      return Math.abs(n) < 0.2 ? 0 : Math.sign(n) * Math.min(1, (Math.abs(n) - 0.2) / 0.8)
+    }
+    stick.x = axis(dx)
+    stick.z = axis(dy)
+  }
+  if (pad) {
+    pad.onpointerdown = (e) => {
+      if (stickId !== -1) return
+      e.preventDefault()
+      stickId = e.pointerId
+      pad.setPointerCapture(e.pointerId)
+      pad.classList.add('active')
+      move(e)
+    }
+    pad.onpointermove = move
+    pad.onlostpointercapture =
+      pad.onpointerup =
+      pad.onpointercancel =
+        (e) => {
+          if (e.pointerId === stickId) resetStick()
+        }
+    pad.oncontextmenu = (e) => e.preventDefault()
+  }
   return { read, clear, state }
 }
