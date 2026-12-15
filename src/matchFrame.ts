@@ -5,6 +5,7 @@ import type { Side } from './rules'
 export type LanFormat = 'quick' | 'standard' | 'practice' | 'free'
 export type MatchFrame = Pick<
   Match,
+  | 'sport'
   | 'phase'
   | 'time'
   | 'flight'

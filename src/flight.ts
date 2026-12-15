@@ -1,4 +1,5 @@
-﻿import { type Position, type Side, sign } from './rules.ts'
+import { shoulder, maxHeight, type Sport } from './sport.ts'
+import { type Position, type Side, sign } from './rules.ts'
 
 export const dt = 1 / 120
 export const shots = [
@@ -99,7 +100,7 @@ export function launch(
   b.vy = lift
   return Math.hypot(speed, lift)
 }
-export function predict(b: Bird) {
+export function predict(b: Bird, sport: Sport = 'WH1') {
   const p = { ...b }
   let intercept = { x: p.x, y: p.y, z: p.z, time: 0 },
     event: ReturnType<typeof advance> = null
@@ -109,7 +110,7 @@ export function predict(b: Bird) {
       !intercept.time &&
       p.vy < 0 &&
       p.y <= 1.68 &&
-      Math.abs(p.z) >= 1.93 &&
+      Math.abs(p.z) >= (sport.startsWith('WH') ? 1.93 : 0.46) &&
       p.z * p.vz > 0
     )
       intercept = { x: p.x, y: p.y, z: p.z, time: i * dt }
@@ -119,7 +120,12 @@ export function predict(b: Bird) {
 }
 // Reach envelope of the shoulder, arm and racket. The head tracks the
 // incoming cork during an active swing, limited to the actual extension.
-export function contact(b: Bird, p: Position, side: Side) {
+export function contact(
+  b: Bird,
+  p: Position,
+  side: Side,
+  sport: Sport = 'WH1',
+) {
   const s = sign(side),
     forward = (p.z - b.z) * s
   if (
@@ -127,11 +133,11 @@ export function contact(b: Bird, p: Position, side: Side) {
     b.vz * s <= 0 ||
     forward < -0.28 ||
     b.y < 0.28 ||
-    b.y > 2.15
+    b.y > maxHeight(sport)
   )
     return false
   const dx = b.x - p.x - 0.12 * s,
-    dy = b.y - 1.06,
+    dy = b.y - Math.min(shoulder(sport), b.y + 0.78),
     dz = forward - 0.08
   const extension = Math.sqrt(dx * dx + dy * dy + dz * dz)
   const headDistance = Math.max(0, extension - 1.16)

@@ -1,4 +1,6 @@
-﻿import { bindings, keyLabel, configureKeys, onPress } from './controls'
+import { flag } from './local'
+import type { Player } from './profile'
+import { bindings, keyLabel, configureKeys, onPress } from './controls'
 import { shots, type Shot } from './flight'
 import type { MatchFrame } from './matchFrame'
 import type { LanSide } from './lan'
@@ -70,7 +72,8 @@ export function preferences() {
 export function matchHud(hit: (s: Shot | null) => void) {
   let previousServer = -1
   let names = ['You', 'Alex']
-  let network = false
+  let network = false,
+    roster: Player[] = []
   const mode = el('mode'),
     buttons = el('shots'),
     swing = el('swing')
@@ -81,13 +84,19 @@ export function matchHud(hit: (s: Shot | null) => void) {
     b.dataset.shot = shot
     buttons.append(b)
   }
-  function setup(m: MatchFrame | null, side: LanSide | null = null) {
+  function setup(
+    m: MatchFrame | null,
+    side: LanSide | null,
+    players: [Player, Player],
+  ) {
+    roster = side === 'red' ? [players[1], players[0]] : players
     network = side !== null
     names = side
       ? side === 'red'
         ? ['Red (You)', 'Blue']
         : ['Blue (You)', 'Red']
       : ['You', 'Alex']
+    names = names.map((fallback, i) => roster[i].name || fallback)
     el('game').classList.toggle('match', !!m)
     el('hud').hidden = el('retry').hidden = !m
     el('hint').hidden = !!m
@@ -101,11 +110,11 @@ export function matchHud(hit: (s: Shot | null) => void) {
       '<div class="matchInfo" id="round"></div>' +
       names
         .map(
-          (name, i) =>
+          (_, i) =>
             '<div class="line"><span id="server' +
             i +
             '"></span>' +
-            name +
+            '<span class="identity"></span>' +
             '<span id="games' +
             i +
             '"></span><b id="point' +
@@ -113,6 +122,16 @@ export function matchHud(hit: (s: Shot | null) => void) {
             '"></b></div>',
         )
         .join('')
+    mode.querySelectorAll<HTMLElement>('.identity').forEach((node, i) => {
+      node.title = names[i]
+      const code = roster[i].country
+      const name = document.createElement('span')
+      name.textContent = names[i]
+      name.dir = 'auto'
+      const abbr = document.createElement('em')
+      abbr.textContent = code
+      node.append(flag(code), name, abbr)
+    })
     update(m)
   }
   function refresh() {
@@ -131,9 +150,11 @@ export function matchHud(hit: (s: Shot | null) => void) {
     const s = m.score
     label(
       'round',
-      s.quick
-        ? 'QUICK  /  FIRST TO 5'
-        : 'GAME ' + Math.min(s.history.length + 1, 3) + '  /  BEST OF 3',
+      m.sport +
+        ' \u00b7 ' +
+        (s.quick
+          ? 'QUICK  /  FIRST TO 5'
+          : 'GAME ' + Math.min(s.history.length + 1, 3) + '  /  BEST OF 3'),
     )
     for (let i = 0; i < 2; i++) {
       label('point' + i, String(s.points[i]))
@@ -185,22 +206,23 @@ export function matchHud(hit: (s: Shot | null) => void) {
   function result(m: MatchFrame) {
     label('outcome', m.score.winner === 0 ? 'Victory' : names[1] + ' wins')
     label('summary', m.message + ' · ' + m.strokesPlayed + ' strokes')
-    el('scores').innerHTML = m.score.history
-      .map(
-        ([a, b], i) =>
-          '<div>Game ' +
-          (i + 1) +
-          '<strong>' +
-          names[0] +
-          ' ' +
-          a +
-          ' – ' +
-          b +
-          ' ' +
-          names[1] +
-          '</strong></div>',
+    const scores = el('scores')
+    scores.replaceChildren()
+    for (const [i, player] of roster.entries()) {
+      const row = document.createElement('div')
+      row.append(
+        flag(player.country),
+        names[i] + ' \u00b7 ' + player.country + ' \u00b7 ' + player.sport,
       )
-      .join('')
+      scores.append(row)
+    }
+    m.score.history.forEach(([a, b], i) => {
+      const row = document.createElement('div'),
+        strong = document.createElement('strong')
+      strong.textContent = names[0] + ' ' + a + ' \u2013 ' + b + ' ' + names[1]
+      row.append('Game ' + (i + 1), strong)
+      scores.append(row)
+    })
     dialog('results').showModal()
   }
   return { setup, refresh, update, result }

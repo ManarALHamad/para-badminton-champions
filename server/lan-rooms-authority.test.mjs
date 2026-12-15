@@ -293,3 +293,38 @@ test('closes a client that exceeds the room message rate', async () => {
   for (let i = 0; i < 81; i++) peer.send({ type: 'ignored' })
   await expect(closed).resolves.toBe(1008)
 })
+
+test('same-class rooms validate and share only public athlete fields', async () => {
+  const { defaultPlayer } = await import('../src/profile.ts')
+  start()
+  const host = connect(),
+    guest = connect()
+  host.send({
+    type: 'host',
+    format: 'quick',
+    venue: 1,
+    player: { ...defaultPlayer, sport: 'SU5', id: 'private' },
+  })
+  await vi.waitFor(() => expect(host.messages[0]?.code).toBeTruthy())
+  const join = { type: 'join', code: host.messages[0].code }
+  guest.send({ ...join, player: { ...defaultPlayer, sport: 'WH1' } })
+  await vi.waitFor(() => expect(guest.messages[0]?.message).toContain('SU5'))
+  guest.send({
+    ...join,
+    player: { ...defaultPlayer, sport: 'SU5', jersey: 'unknown' },
+  })
+  await vi.waitFor(() =>
+    expect(guest.messages[1]?.message).toContain('Invalid athlete'),
+  )
+  const player = {
+    ...defaultPlayer,
+    sport: 'SU5',
+    name: 'Ali',
+    model: 'Female',
+    country: 'ITA',
+  }
+  guest.send({ ...join, player })
+  await vi.waitFor(() => expect(host.frame()?.sport).toBe('SU5'))
+  expect(host.messages[1].players[1]).toEqual(player)
+  expect(guest.messages[2].players[0]).not.toHaveProperty('id')
+})

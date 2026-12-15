@@ -1,6 +1,6 @@
-﻿# Para Badminton Champions
+# Para Badminton Champions
 
-Play wheelchair singles against Alex, a computer-controlled opponent, or enter a two-player LAN practice room. The solo practice court, ring drill, arena colors, fullscreen and accessibility settings remain available. No account is required.
+Play wheelchair or standing singles against Alex, a computer-controlled opponent, or enter a two-player LAN room. The solo practice court, ring drill, arena colors, fullscreen and accessibility settings remain available. No account is required.
 
 ## Run locally
 
@@ -11,13 +11,43 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite. To try a device on the same trusted network, run `npm run dev -- --host` and open the network URL on the device.
+Open the URL printed by Vite. On Windows PowerShell you can use `npm.cmd run dev`. If Vite reports another process for this project, open the address shown in that message. To restart after a server change, press Ctrl+C in the original terminal before running the command again. To try a device on the same trusted network, run `npm run dev -- --host` and open the network URL on the device.
+
+## Your athlete
+
+Choose **Athlete** (person icon on narrow screens), or edit your athlete in singles setup or the LAN lobby. The selections describe a fictional character. No medical details are requested.
+
+- Enter an optional display name of up to 18 characters. Use a nickname that you are comfortable sharing with your LAN opponent.
+- Select a sport class, then search by country name or ISO alpha-3 code. Bahrain (BHR) is the initial selection. Flags and names appear with scores and results.
+- Pick a male or female appearance, hairstyle, skin tone, jersey, racket and, for seated athletes, frame and wheel trim. These options never affect scoring, speed, timing or reach.
+- Drag the preview with a mouse or finger or use the two rotation buttons. Use Tab and Shift+Tab to navigate, arrow keys to change selections, and Enter to activate buttons. **Continue** saves and returns to the previous screen. **Back** or Escape discards the draft.
+- On a standard gamepad, press X from the home screen to open the editor. Use D-pad up/down to move focus, left/right to change options, LB/RB to turn the preview, A to activate a button and B to cancel. Text entry uses the device keyboard. The country list also works without typing.
+- One browser profile per origin is saved under `pbc.profile.v1` in localStorage. It contains a random local ID, public athlete fields and a snapshot of settings and custom bindings. Existing `pbc.*` preferences still load independently. Clearing site data resets the profile. If storage is unavailable, changes are session-only.
+
+### Sport classes
+
+| Class | Athlete and court | Service |
+| --- | --- | --- |
+| WH1 | Seated, higher back support, half-width lane, no forecourt | Same lane, excludes rear tramline |
+| WH2 | Seated, more active torso posture, same court as WH1 | Same as WH1 |
+| SL3 | Standing lower limb class, half width including forecourt | Same lane, includes rear tramline and excludes side tramline |
+| SL4 | Standing lower limb class, full singles width | Diagonal |
+| SU5 | Standing upper limb class, full singles width | Diagonal |
+| SH6 | Short stature, scaled standing rig, full singles width | Diagonal |
+
+Standing service uses modeled waist height and planted feet. Full singles uses the right service court at even scores and the left at odd scores. The server and receiver change boxes together. The game uses sport-specific contact geometry and movement, independent of difficulty. Both competitors use the same class and physics. Game dimensions and joint animations are approximations, not medical classifications or eligibility assessments.
+
+References include the [BWF Laws of Badminton](https://system.bwfbadminton.com/documents/folder_1_81/Statutes/CHAPTER-4---RULES-OF-THE-GAME/SECTION%204.1-%20Laws%20of%20Badminton.pdf) and Badminton England guidance for [standing](https://images.gc.badmintonenglandservices.co.uk/f5e9c1f0-6a2f-11f0-9d71-311a7c37868a.pdf#page=3) and [wheelchair](https://images.gc.badmintonenglandservices.co.uk/1ed02fa0-6a30-11f0-9d71-311a7c37868a.pdf#page=3) singles.
 
 ## LAN Multiplayer menu
 
 - **Play vs AI** is on the main menu and opens the singles setup. It does not create a room or require another device. Choose a difficulty and format, then start the match.
-- Choose **Quick match** (first to 5), **Standard** (best of three), or **Practice** before choosing **Host Room**. Share the six-character code, then have the other player use **Join Room**. The host wears blue and the guest wears red. Quick and Standard share serves, rallies, faults and scoring at 0.75×. Both players must choose Play again for a rematch. Practice has movement and swings without a score.
+- Choose **Quick match** (first to 5), **Standard** (best of three), or **Free movement** before choosing **Host Room**. Share the six-character code, then have the other player use **Join Room**. Blue is the host slot and Red is the guest slot. Players keep their chosen jersey colors. Quick and Standard share serves, rallies, faults and scoring at 0.75×. Both players must choose Play again for a rematch. Free movement uses the full court width for movement, light and heavy hits, and first-to-five scoring. Athletes keep their positions between rallies.
 - To try across two devices, follow **LAN setup requirements** below. On the same computer, two browser tabs on `localhost` also work.
+
+The server accepts matching classes only, a game policy to keep both athletes on identical rules. If a guest selects another class, the lobby identifies the host class and the guest can edit and retry. The server validates both profiles and sends only name, class, country and appearance options. Local IDs and accessibility settings stay on the device. When a guest disconnects, the host can invite a replacement using the same code. A new guest starts a new game. Leaving as host closes the room.
+
+LAN Free movement is a custom scored mode. Use left click or Hit for a short serve or light return, and right click or Smash for a deep serve or heavy return. An early press queues the stroke and assists positioning. The shuttle returns to the next server. Solo Free play is a separate unscored movement sandbox. The older scoreless LAN pose relay remains available only for legacy clients.
 
 ### LAN setup requirements
 
@@ -28,14 +58,14 @@ Open the URL printed by Vite. To try a device on the same trusted network, run `
 5. **Firewall.** If another device cannot connect (`Test-NetConnection <host-ip> -Port 5175` returns `False`), allow inbound TCP 5175 on the Private profile only, from an administrator PowerShell, for example: `New-NetFirewallRule -DisplayName "Para Badminton LAN" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5175 -Profile Private`. Do not turn the firewall off.
 6. **Rebuild or restart after code changes.** The room server loads when Vite starts, so restart it after changing server code.
 7. **Keep it local.** Use only a trusted network, plain HTTP, no port forwarding and no public exposure. The room relay needs the Vite dev or preview server; a static copy of the build cannot host rooms.
-8. **Competitions and events.** Venue Wi‑Fi usually blocks device-to-device traffic. Use a dedicated router with the host laptop on it, or host the game and room server on the internet over HTTPS, and test with both devices beforehand.
+8. **Competitions and events.** Venue Wi‑Fi usually blocks device-to-device traffic. Use a dedicated trusted router with the host laptop on it and test both devices beforehand.
 
 ## Play a rally
 
 1. Select **Play vs AI**, then choose Easy, Medium or Hard. Quick is one game to five. Standard is best of three games to 21. Choose **Automatic movement** if you want to focus on timing.
-2. Select **Start match**. The dot on the scoreboard marks the server. After the countdown, use **Serve** or Space. Both chairs stay still until contact.
+2. Select **Start match**. The dot on the scoreboard marks the server. After the countdown, use **Serve** or Space. Both athletes stay still until contact.
 3. Aim for the bright lane. Hold left or right at contact to direct the shot. With no directional input the game aims away from Alex. Back shortens the serve. Holding Forward drives it beyond the long service line if Alex leaves it.
-4. Move toward the incoming shuttle. The optional ring predicts where it will land. Red means out. Position the chair slightly behind the interception point and press a shot as the shuttle drops into reach. Hit automatically chooses a clear or drop. Timing closer to contact improves placement and power. The meter shows the last launch speed relative to a full-power stroke.
+4. Move toward the incoming shuttle. The optional ring predicts where it will land. Red means out. Position your athlete slightly behind the interception point and press a shot as the shuttle drops into reach. Hit automatically chooses a clear or drop. Timing closer to contact improves placement and power. The meter shows the last launch speed relative to a full-power stroke.
 5. The rally winner serves next. At the end of a match, review the scores and choose Play again or Main menu.
 
 **Play vs AI → Free play** retains the original movement sandbox. **Training** cycles through six ring positions. These practice modes use the full width of the player's half and a practice swing. The shuttle and scoring are active in singles.
@@ -44,7 +74,7 @@ Open the URL printed by Vite. To try a device on the same trusted network, run `
 
 | Action | Keyboard | Touch | Standard gamepad |
 | --- | --- | --- | --- |
-| Move or aim | WASD or arrow keys | Hold arrows | Left stick or D-pad |
+| Move or aim | WASD or arrow keys | Drag joystick | Left stick or D-pad |
 | Serve or assisted hit | Space | Serve / Hit | A |
 | Smash | 1 | Smash | B |
 | Clear | 2 | Clear | X |
@@ -57,7 +87,7 @@ Combine two directions for diagonal movement. Use Tab and Enter or touch to navi
 
 ## Accessibility
 
-Open **Settings** from the menu or pause dialog. Preferences persist locally when browser storage is available. They are independent of difficulty and the wheelchair rules.
+Open **Settings** from the menu or pause dialog. Preferences persist locally when browser storage is available. They are independent of difficulty and sport class.
 
 - Automatic movement tracks predicted interceptions and recovers toward center. Single-button matches also select the shot, so a single finger or key can handle serves and timed returns. Simplified controls handle depth for lateral-only play in matches and training.
 - Remap actions under Keyboard controls using letters, numbers or Space. Reusing a key swaps the two actions. Arrow keys and Escape remain available. One-handed play can combine automatic movement with the number row or remapped keys.
@@ -67,10 +97,10 @@ Open **Settings** from the menu or pause dialog. Preferences persist locally whe
 
 ## Rules and simulation
 
-The standard preset uses the requested 21-point format and the wheelchair singles layout in [BWF Laws of Badminton, Sections 7–10 and 13, Diagram D](https://badminton.dk/wp-content/uploads/2025/11/Section-4.1-Laws-of-Badminton-26-April-2025-V5.0-1-.pdf). See also [Badminton England's wheelchair court guidance](https://images.gc.badmintonenglandservices.co.uk/1ed02fa0-6a30-11f0-9d71-311a7c37868a.pdf#page=3).
+The standard preset uses the requested 21-point format and the singles layouts in [BWF Laws of Badminton, Sections 7–10 and 13, Diagrams A, D and F](https://badminton.dk/wp-content/uploads/2025/11/Section-4.1-Laws-of-Badminton-26-April-2025-V5.0-1-.pdf). See also [Badminton England's wheelchair court guidance](https://images.gc.badmintonenglandservices.co.uk/1ed02fa0-6a30-11f0-9d71-311a7c37868a.pdf#page=3).
 
 - WH1 and WH2 singles use the same half-width lane. The side tramline counts. The forecourt is out. The rear tramline is in during rallies and out for service. Boundary lines count as in.
-- The server and receiver occupy the same half-width lane on opposite sides of the net. Fixed service poses keep the wheels stationary and the shuttle below the modeled armpit. The engine checks court position, service height, upward flight, shaft direction and landing. A serve can be intercepted before landing.
+- In wheelchair singles, the server and receiver occupy the same half-width lane on opposite sides of the net. Fixed service poses keep the wheels stationary and the shuttle below the modeled armpit. The engine checks court position, service height, upward flight, shaft direction and landing. A serve can be intercepted before landing.
 - Rally winners receive a point. At 20–20, a two-point margin is required until the 30-point cap. The game winner serves first in the next game. Ends change between games and when either side first reaches 11 in the deciding game. The camera stays behind the player, so the active lane mirrors on screen.
 - The human serves first by default. Quick mode is a custom first-to-five format with no deuce.
 
@@ -94,6 +124,15 @@ One world unit is a meter. Y points up and Z is measured from the net. Matches u
 
 The renderer caps drawing resolution, merges rigid parts by material, reuses scene objects across matches and skips unchanged frames. Scene resources, physics and sounds are released on page teardown. Models, shuttle, stadium textures, sounds and music are generated locally. Anton and Lucide ship with the app.
 
+## Models and licenses
+
+The included athletes are original procedural 3D models, including clothing, joint pivots, rackets, legs and sports chairs. No external human models or downloads are required. Shared colors and rigid-part batching limit draw calls. The preview loads on demand, caps pixel density and releases the draft when dismissed. The game reduces resolution and then shadows under sustained load. Low-performance devices use the procedural model with fewer spokes and details.
+
+- `src/sport.ts` and `src/rules.ts` define class geometry and court rules. `src/profile.ts` validates public fields for both the browser and server. `src/local.ts` handles browser storage and flags. `src/studio.ts` and `src/preview.ts` handle selection and rotation.
+- `src/models.ts` supports optional licensed GLB or glTF 2.0 rigid mesh parts through Three.js GLTFLoader. The asset map is deliberately empty. Configure it only after adding a locally hosted asset you have permission to redistribute. Use the slash-joined sport, model, hair, skin, jersey, racket, frame, wheel and country values in that order as the key. A model URL cannot be supplied by a LAN player.
+- Author in meters with Y up and the athlete facing negative Z. Match local part origins in `src/athlete.ts`. Supported node names are `Torso`, `Frame`, `LeftArm`, `RightArm`, `Racket`, `WheelL`, `WheelR`, `ThighL`, `ThighR`, `ShinL` and `ShinR`. Use separate rigid meshes, baked materials for the selected appearance and no external network resources. Prefer self-contained GLB, compact geometry and textures of 1024 px or less. Embedded skeletal animation and compressed meshes requiring additional decoders are unsupported. Missing or invalid parts keep their procedural equivalents. Files are cached by URL until teardown.
+- SVG flags come from `flag-icons` (MIT, Panayiotis Lipiridis). Country codes come from `i18n-iso-countries` (MIT, widdix GmbH). Country names use the browser region display API. Anton is distributed under the SIL Open Font License. Lucide icons use the ISC and MIT licenses. License texts are included in `public/licenses`.
+
 ## Build and test
 
 ```sh
@@ -105,14 +144,21 @@ The production build is in `dist/`. For automated tests, install Playwright Chro
 
 ```sh
 npx playwright install chromium
+npx vitest run server
 npm test
 ```
 
-The test command builds first. Browser tests use a temporary preview on port 4190. Other tests simulate scoring, court constraints, steering, service faults, racket reach, flight paths and complete matches with seeded AI decisions. Run `npm run format` for source formatting.
+Vitest runs the LAN server suite. The npm test command builds first. Playwright uses local test servers on ports 4190 through 4194. Other tests simulate scoring, court constraints, steering, service faults, racket reach, flight paths and complete matches with seeded AI decisions. Run `npm run format` for source formatting.
+
+### Phase 3 verification
+
+The baseline passed 9 server tests and 48 Playwright tests. The final production build succeeded, and all 10 server tests and 65 Playwright tests passed. Coverage includes all six classes, simulated matches, model fallback, profile persistence, touch and controller emulation, two-browser LAN scoring, class validation, guest replacement and rematches.
 
 ## Known limitations
 
-- The athlete and wheelchair models are procedural placeholders. Racket reach uses an analytic shoulder and racket envelope with a two-link visual pose. Body contact uses simplified volumes. The shuttle is enlarged visually for readability. Net strikes stop play without a simulated tape roll.
+- LAN matches use shared timing and manual movement. Solo auto-movement, simplified depth assistance and single-button shot selection are local gameplay features. Visual preferences and remapped keys are local. LAN pause stops local input while the server continues the match.
+- The controller supports athlete selection and gameplay. Other menus may require touch, mouse or keyboard.
+- The athletes are stylized procedural approximations. The model loader has been exercised with a generated rigid mesh fixture. No production character pack is bundled. Racket reach uses an analytic shoulder and racket envelope with a two-link visual pose. Body contact uses simplified volumes. The shuttle is enlarged visually for readability. Net strikes stop play without a simulated tape roll.
 - This is a playable rules simulation. It omits officiating procedures such as a pre-match toss, interval timers, misconduct reviews and medical exceptions. The first serve and on-screen end changes are automated.
 - Browser tests emulate touch and gamepad input. Physical controller compatibility and frame rates on individual phones still need device testing.
 - Vite reports large engine chunks. Three.js and Rapier load separately from the UI. The Rapier compatibility package includes WebAssembly and accounts for most of the download.

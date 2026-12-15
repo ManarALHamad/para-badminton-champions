@@ -16,6 +16,9 @@
       <header>
         <div class="brand"><img src="/favicon.svg" alt="" />PBC</div>
         <div class="tools">
+          <button id="athlete" aria-label="Athlete">
+            <i data-icon="user"></i><span>Athlete</span><b id="badge">WH1</b>
+          </button>
           <button id="audio" class="circle" aria-label="Mute sound"></button>
           <button id="full" class="circle" aria-label="Enter fullscreen">
             <i data-icon="expand"></i>
@@ -84,17 +87,79 @@
       <button id="swing" aria-label="Swing racket">Swing</button>
       <button id="heavy" aria-label="Heavy hit">Smash</button>
     </section>
+    <dialog id="studio" aria-labelledby="studio-title" closedby="any">
+      <form id="athlete-form">
+        <div class="stage">
+          <div class="stage-top">
+            <span id="nation"></span><b id="class-tag"></b>
+          </div>
+          <canvas
+            id="preview"
+            aria-label="3D athlete preview. Drag to rotate or use the rotation buttons."
+          ></canvas>
+          <div class="spin">
+            <button type="button" id="turn-left" aria-label="Rotate left">
+              <i data-icon="retry"></i></button
+            ><span>Rotate</span
+            ><button type="button" id="turn-right" aria-label="Rotate right">
+              <i data-icon="retry"></i>
+            </button>
+          </div>
+        </div>
+        <div class="custom">
+          <div class="edit">
+            <h2 id="studio-title">Your athlete</h2>
+            <p>
+              Choose a game character. No personal disability information is
+              needed.
+            </p>
+            <label
+              >Display name<input
+                id="nickname"
+                placeholder="You"
+                maxlength="18"
+                autocomplete="off"
+            /></label>
+            <label>Sport class<select id="sport"></select></label>
+            <p id="description" aria-live="polite"></p>
+            <label for="search">Country</label>
+            <div class="countries">
+              <input
+                type="search"
+                id="search"
+                aria-label="Search countries"
+                placeholder="Name or code"
+              /><select id="country" aria-label="Country"></select>
+            </div>
+            <label>Athlete<select id="model"></select></label>
+            <label>Hairstyle<select id="hair"></select></label>
+            <div id="palette"></div>
+            <p id="validation" role="alert"></p>
+          </div>
+          <div class="actions">
+            <button type="button" id="discard">Back</button
+            ><button class="primary" id="confirm">
+              Continue <i data-icon="next"></i>
+            </button>
+          </div>
+        </div>
+      </form>
+    </dialog>
     <dialog id="lan-room" aria-label="LAN Multiplayer" closedby="any">
       <h2 id="lan-title">LAN Multiplayer</h2>
       <div id="lan-choices">
         <p>
-          Play a singles match or practice together on the same trusted network.
+          Both players need the same sport class and trusted network. Your name
+          and appearance are visible in the room.
         </p>
-        <label>Room mode<select id="lan-format">
-          <option value="free" selected>Practice · Free movement</option>
-          <option value="quick">Quick match · First to 5</option>
-          <option value="standard">Standard · Best of 3</option>
-        </select></label>
+        <button id="edit-lan"></button
+        ><label
+          >Room mode<select id="lan-format">
+            <option value="free" selected>Free movement · First to 5</option>
+            <option value="quick">Quick match · First to 5</option>
+            <option value="standard">Standard · Best of 3</option>
+          </select></label
+        >
         <button id="lan-host" class="primary">Host Room</button>
         <form id="lan-join-form">
           <label for="lan-input">Room code</label>
@@ -121,6 +186,7 @@
     </dialog>
     <dialog id="setup" aria-label="Play" closedby="any">
       <h2>Singles</h2>
+      <button id="edit-player"></button>
       <label
         >Difficulty<select id="difficulty">
           <option>Easy</option>
@@ -172,7 +238,9 @@
           <label class="settings-row settings-speed">
             <span>
               <span id="speed-label">Game speed</span>
-              <span id="speed-help" class="settings-help">LAN matches use a shared 0.75× speed.</span>
+              <span id="speed-help" class="settings-help"
+                >LAN matches use a shared 0.75× speed.</span
+              >
             </span>
             <select
               id="speed"
@@ -250,8 +318,8 @@
           <details class="settings-keys">
             <summary>Keyboard controls</summary>
             <p>
-              Choose an action, then press a letter, number, or Space. Reusing
-              a key swaps actions.
+              Choose an action, then press a letter, number, or Space. Reusing a
+              key swaps actions.
             </p>
             <div id="bindings"></div>
           </details>

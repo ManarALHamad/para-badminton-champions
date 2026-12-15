@@ -1,11 +1,13 @@
-﻿import { matchView, pose, type Visuals } from './matchView'
+import { matchView, pose, type Visuals } from './matchView'
 import type { MatchFrame } from './matchFrame'
 import type { Chair } from './movement'
 import type { LanSide } from './lan'
 import * as T from 'three'
 import { gsap } from 'gsap'
 import { arena } from './arena'
-import { athlete } from './athlete'
+import { build, release, unloadModels } from './models'
+import { opponent, type Player } from './profile'
+import { profile } from './local'
 import { mesh } from './geometry'
 
 export const venues = [
@@ -24,8 +26,14 @@ export function createView(canvas: HTMLCanvasElement) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(42, 1, 0.05, 58)
   const { surface, apron } = arena(scene)
-  const blue = athlete(),
-    red = athlete(true)
+  const refresh = () => {
+    dirty = true
+    if (home) render()
+  }
+  const low = () => quality >= 2 || navigator.hardwareConcurrency <= 2
+  let quality = 0
+  let blue = build(profile.player, false, low(), refresh),
+    red = build(opponent(profile.player.sport), true, low(), refresh)
   let player = blue,
     rival = red
   scene.add(blue.root, red.root)
@@ -47,10 +55,10 @@ export function createView(canvas: HTMLCanvasElement) {
     peerSwing = 0
   const court = matchView(scene, camera, blue, red)
   let current: MatchFrame | undefined, visual: Visuals | undefined
-  let previousPhase = ''
+  let previousPhase = '',
+    idle = 0
   const pixelBudgets = [2800000, 1400000, 700000, 400000]
-  let quality = 0,
-    slowFrames = 0
+  let slowFrames = 0
   const render = () => renderer.render(scene, camera)
   function frame() {
     const { x, z } = player.root.position
@@ -58,15 +66,16 @@ export function createView(canvas: HTMLCanvasElement) {
     if (home) {
       const portrait = aspect <= 1
       const distance = portrait
-        ? Math.max(5.15, 2.58 / aspect)
+        ? Math.max(5.15, 2.58 / aspect) * (player.legs.length ? 1.19 : 1)
         : Math.max(3.1, 4.84 / aspect)
+      const stand = player.legs.length > 0 && player.player.sport !== 'SH6'
       camera.position.set(
         x + distance * 0.39,
-        portrait ? 1.48 : 1.08,
+        (portrait ? 1.48 : 1.08) + (stand ? 0.26 : 0),
         z + distance * 0.921,
       )
       camera.rotation.set(
-        portrait ? -0.197 : -0.106,
+        portrait ? (stand ? -0.157 : -0.186) : -0.106,
         0.401 + Math.atan((portrait ? -0.09 : 0.324) * aspect * 0.384),
         0,
         'YXZ',
@@ -105,15 +114,28 @@ export function createView(canvas: HTMLCanvasElement) {
     render()
   }
   window.addEventListener('resize', resize)
-  function reset(menu: boolean, reduced: boolean, side: LanSide | null = null) {
+  function reset(
+    menu: boolean,
+    reduced: boolean,
+    side: LanSide | null = null,
+    defer = false,
+  ) {
     current = undefined
     court.group.visible = false
     lan = side !== null
+    if (lan && quality === 0) {
+      quality = 1
+      sizeBuffer()
+    }
     player = side === 'red' ? red : blue
     rival = side === 'red' ? blue : red
     peerX = 0
     peerZ = -4.6
     peerSwing = 0
+    for (const a of [player, rival]) {
+      a.animate(1, 0, 0, true)
+      a.pivot.quaternion.identity()
+    }
     player.pivot.quaternion.identity()
     rival.pivot.quaternion.identity()
     player.bat.rotation.set(-0.19, 0, -0.47)
@@ -130,7 +152,7 @@ export function createView(canvas: HTMLCanvasElement) {
     player.root.visible = true
     rival.root.visible = !menu
     marker.visible = false
-    resize()
+    if (!defer) resize()
     gsap.killTweensOf(canvas)
     canvas.style.opacity = '1'
     if (!fixed && !home)
@@ -159,6 +181,7 @@ export function createView(canvas: HTMLCanvasElement) {
       return
     dirty = false
     pose(player, chair, 0, 0)
+    player.animate(dt, chair.speed, chair.yaw, fixed)
     swing = Math.max(0, swing - dt)
     player.bat.rotation.x = -0.19 - 1.65 * Math.sin((Math.PI * swing) / 0.38)
     if (peerMoving) {
@@ -179,6 +202,18 @@ export function createView(canvas: HTMLCanvasElement) {
     render()
   }
   return {
+    roster(first: Player, second: Player) {
+      const replace = (a: typeof blue, p: Player, away: boolean) => {
+        if (JSON.stringify(a.player) === JSON.stringify(p)) return a
+        release(a)
+        const next = build(p, away, low(), refresh)
+        scene.add(next.root)
+        return next
+      }
+      blue = replace(blue, first, false)
+      red = replace(red, second, true)
+      court.setPlayers(blue, red)
+    },
     framePace(ms: number) {
       if (document.hidden || ms > 800) {
         slowFrames = 0
@@ -197,9 +232,29 @@ export function createView(canvas: HTMLCanvasElement) {
     draw(m: MatchFrame, v: Visuals, dt: number) {
       if (
         !dirty &&
-        current === m &&
+        m.free &&
+        m === current &&
+        !court.swinging() &&
+        m.phase !== 'Result'
+      )
+        return
+      const waiting =
+        !m.free && (m.phase === 'Countdown' || m.phase === 'Ready')
+      if (waiting && !v.reduced && quality < 2) {
+        idle += dt
+        if (idle >= 0.08) {
+          dirty = true
+          dt = idle
+          idle = 0
+        }
+      } else idle = 0
+      if (
+        !dirty &&
+        (current === m || (!m.free && m.phase !== 'Rally')) &&
         previousPhase === m.phase &&
         m.phase !== 'Rally' &&
+        m.phase !== 'Result' &&
+        !m.free &&
         !court.swinging()
       )
         return
@@ -214,6 +269,8 @@ export function createView(canvas: HTMLCanvasElement) {
       window.removeEventListener('resize', resize)
       gsap.killTweensOf(canvas)
       const used = new Set<T.Material>()
+      release(blue)
+      release(red)
       scene.traverse((o) => {
         if (o instanceof T.Mesh || o instanceof T.Sprite) {
           o.geometry.dispose()
@@ -225,6 +282,7 @@ export function createView(canvas: HTMLCanvasElement) {
         }
         if (o instanceof T.DirectionalLight) o.shadow.dispose()
       })
+      unloadModels()
       renderer.dispose()
     },
     setFixed(value: boolean) {
@@ -251,10 +309,10 @@ export function createView(canvas: HTMLCanvasElement) {
       marker.visible = true
       marker.position.set(point[0], 0.012, point[1])
     },
-    venue(index: number) {
+    venue(index: number, immediate = true) {
       surface.color.set(venues[index][1])
       apron.color.set(venues[index][2])
-      render()
+      if (immediate) render()
     },
   }
 }

@@ -1,4 +1,5 @@
-﻿import {
+import { full, seated, serveHeight, stature, type Sport } from './sport.ts'
+import {
   advance,
   contact,
   dt,
@@ -12,13 +13,12 @@
 import { clamp, type Rig } from './movement.ts'
 import { Opponent, approach, type Difficulty } from './opponent.ts'
 import {
-  inCourt,
+  validLanding,
+  serviceSign,
   legalService,
-  openCourt,
   other,
   Score,
   sign,
-  wheelchair,
   type Side,
 } from './rules.ts'
 
@@ -72,7 +72,7 @@ export class Match {
   effect: (name: Effect) => void
   // Free-roam rooms: whole-court movement, no resets, serve whenever you are ready.
   readonly free: boolean
-  private readonly court = wheelchair
+  readonly sport: Sport
   private returnFrom = { x: 0, y: 0, z: 0 }
   constructor(
     rig: Rig,
@@ -82,20 +82,22 @@ export class Match {
     random = Math.random,
     pvp = false,
     free = false,
+    sport: Sport = 'WH1',
   ) {
     this.rig = rig
     this.free = free
-    this.court = free ? openCourt : wheelchair
-    if (free) rig.reset(false)
+    this.sport = sport
+    if (free) rig.reset(false, 0, sport)
     this.score = new Score(quick)
     this.random = random
-    this.bot = pvp ? null : new Opponent(level, random)
+    this.bot = pvp ? null : new Opponent(level, random, sport)
     this.effect = effect
     this.prepare()
   }
   prepare() {
     const s = this.score.server
-    if (!this.free) this.rig.reset(true, s)
+    if (!this.free)
+      this.rig.reset(true, s, this.sport, serviceSign(this.score.points[s]))
     this.bot?.recover()
     if (s && this.bot) this.bot.state = 'Serve'
     Object.assign(this.ball, shuttle(), this.serveBall())
@@ -112,16 +114,24 @@ export class Match {
   private serveBall() {
     const s = this.score.server
     if (!this.free)
-      return { x: sign(s) * 0.46, y: 0.78, z: sign(s) * 3.36 }
+      return {
+        x: this.rig.chairs[s].x + sign(s) * 0.46,
+        y: serveHeight(this.sport),
+        z: sign(s) * 3.36,
+      }
     const chair = this.rig.chairs[s]
-    return { x: chair.x + sign(s) * 0.46, y: 0.78, z: chair.z - sign(s) * 0.64 }
+    return {
+      x: chair.x + sign(s) * 0.46,
+      y: serveHeight(this.sport),
+      z: sign(s) * Math.max(0.1, Math.abs(chair.z) - 0.64),
+    }
   }
   award(winner: Side, reason: string) {
     this.switched = this.score.award(winner)
     if (this.free) {
       this.returnFrom = { x: this.ball.x, y: this.ball.y, z: this.ball.z }
     }
-    const name = this.bot ? (winner ? 'Alex' : 'You') : (winner ? 'Red' : 'Blue')
+    const name = this.bot ? (winner ? 'Alex' : 'You') : winner ? 'Red' : 'Blue'
     this.message =
       name + ' +1 · ' + reason + (this.switched ? ' · Change ends' : '')
     this.time = 0
@@ -140,19 +150,36 @@ export class Match {
       side === 1 && this.bot
         ? this.bot.aim(shot, player)
         : {
-            x: s * (aim * (shot === 'Serve' ? 0.62 : this.free ? 1.8 : 1.02) + noise() * error),
+            x:
+              s *
+              (aim * (shot === 'Serve' ? 0.62 : this.free ? 1.8 : 1.02) +
+                noise() * error),
             z:
               s *
-              (-strokes[shot].depth + noise() * error +
+              (-strokes[shot].depth +
+                noise() * error +
                 (shot === 'Serve' ? clamp(depthAim) * 1.12 : 0)),
           }
+    if (full(this.sport) && !this.free) {
+      if (shot === 'Serve')
+        target.x =
+          -s *
+          serviceSign(this.score.points[side]) *
+          clamp(
+            1.22 - aim * serviceSign(this.score.points[side]) * 0.69,
+            0.36,
+            2.2,
+          )
+      else target.x *= 1.52
+    }
+    if (!seated(this.sport) && shot === 'Drop') target.z -= s * 0.85
     let speed = launch(b, shot, target, quality)
-    let f = predict(b)
+    let f = predict(b, this.sport)
     // Lower contacts need more lift. A well timed stroke can still skim the tape.
     if (quality >= 0.8 && shot !== 'Serve') {
       for (let lift = 0.065; f.event === 'Net' && lift <= 0.52; lift += 0.065) {
         speed = launch(b, shot, target, quality, lift)
-        f = predict(b)
+        f = predict(b, this.sport)
       }
     }
     if (
@@ -162,10 +189,12 @@ export class Match {
         this.rig.chairs[side],
         opponent,
         side,
-        b.y + 0.09,
+        b.y + 0.08 * stature(this.sport),
         b.vy,
         !player.speed && !rival.speed,
-        b.y < 1.01,
+        b.y < (seated(this.sport) ? 1.01 : 1.35 * stature(this.sport)),
+        this.sport,
+        this.score.points[side],
       )
     ) {
       this.award(other(side), 'Service fault')
@@ -182,18 +211,27 @@ export class Match {
     this.strokesPlayed++
     this.flight = 0
     this.pending = null
-    if (side === 0 || !this.bot) this.power = Math.min(100, Math.round(speed * 3.7))
+    if (side === 0 || !this.bot)
+      this.power = Math.min(100, Math.round(speed * 3.7))
     this.forecast = f
     this.out =
       f.event === 'Net' ||
-      !inCourt(f.landing, this.receiver, shot === 'Serve', this.court)
+      !validLanding(
+        f.landing,
+        this.receiver,
+        shot === 'Serve',
+        this.sport,
+        this.score.points[side],
+        this.free,
+        this.score.end,
+      )
     if (side === 0) {
       this.bot?.watch(f, this.out)
       this.goal = { x: 0, z: 4.42 }
-      if (!this.bot) this.guestGoal = approach(f.intercept, 1)
+      if (!this.bot) this.guestGoal = approach(f.intercept, 1, this.sport)
     } else {
       this.bot?.recover()
-      this.goal = approach(f.intercept, 0)
+      this.goal = approach(f.intercept, 0, this.sport)
       if (!this.bot) this.guestGoal = { x: 0, z: -4.42 }
     }
     this.effect(shot)
@@ -256,7 +294,9 @@ export class Match {
   // high contact, otherwise a flat drive.
   private pick(side: Side, shot: Shot | null): Shot {
     if (shot === 'Smash')
-      return this.forecast && this.forecast.intercept.y >= 1.1 ? 'Smash' : 'Drive'
+      return this.forecast && this.forecast.intercept.y >= 1.1
+        ? 'Smash'
+        : 'Drive'
     return Math.abs(this.rig.chairs[other(side)].z) > 4.75 ? 'Drop' : 'Clear'
   }
   // Each input is local to its player: positive X is right, negative Z is forward.
@@ -303,8 +343,8 @@ export class Match {
           c = this.rig.chairs[s]
         Object.assign(this.ball, {
           x: c.x + sign(s) * 0.46,
-          y: 0.78,
-          z: c.z - sign(s) * 0.64,
+          y: serveHeight(this.sport),
+          z: sign(s) * Math.max(0.1, Math.abs(c.z) - 0.64),
         })
       }
     }
@@ -328,7 +368,9 @@ export class Match {
         b.x = this.returnFrom.x + (to.x - this.returnFrom.x) * e
         b.z = this.returnFrom.z + (to.z - this.returnFrom.z) * e
         b.y =
-          this.returnFrom.y + (to.y - this.returnFrom.y) * e + Math.sin(Math.PI * p) * 1.2
+          this.returnFrom.y +
+          (to.y - this.returnFrom.y) * e +
+          Math.sin(Math.PI * p) * 1.2
         b.vx = b.vy = b.vz = 0
       }
       if (this.time >= pause + fly) {
@@ -376,7 +418,15 @@ export class Match {
       this.effect(event === 'Net' ? 'net' : 'ground')
       const valid =
         event === 'Floor' &&
-        inCourt(b, this.receiver, this.lastShot === 'Serve', this.court)
+        validLanding(
+          b,
+          this.receiver,
+          this.lastShot === 'Serve',
+          this.sport,
+          this.score.points[this.hitBy],
+          this.free,
+          this.score.end,
+        )
       this.award(
         valid ? this.hitBy : this.receiver,
         valid
@@ -392,7 +442,7 @@ export class Match {
     const p = this.rig.chairs[this.receiver]
     if (ai && this.receiver === 1) {
       const choice = ai.decide(this.flight, b.y, player)
-      if (choice && contact(b, p, 1)) {
+      if (choice && contact(b, p, 1, this.sport)) {
         this.strike(1, choice, 0, ai.quality())
         return
       }
@@ -402,7 +452,7 @@ export class Match {
         this.effect('incoming')
       }
       if (this.pending && this.delay <= 0) {
-        if (contact(b, p, this.receiver)) {
+        if (contact(b, p, this.receiver, this.sport)) {
           this.feedback = timing(
             this.pressDelta,
             ai ? assist.window : this.swingWindow,
@@ -427,7 +477,7 @@ export class Match {
     if (
       Math.abs(b.z - p.z) < 0.24 &&
       Math.abs(b.x - p.x) < (b.y < 0.68 ? 0.4 : 0.21) &&
-      b.y < 1.45
+      b.y < (seated(this.sport) ? 1.45 : 1.79 * stature(this.sport))
     )
       this.award(this.hitBy, 'Body contact')
   }

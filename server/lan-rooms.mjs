@@ -1,3 +1,4 @@
+import { parsePlayer, defaultPlayer, opponent } from '../src/profile.ts'
 import { randomBytes } from 'node:crypto'
 import { isIPv4, isIPv6 } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
@@ -30,6 +31,11 @@ const send = (socket, message) => {
 
 function sendReady(room) {
   const ready = { type: 'ready', venue: room.venue, format: room.format }
+  if (room.custom || room.guestPlayer)
+    ready.players = [
+      room.player,
+      room.guestPlayer ?? opponent(room.player.sport),
+    ]
   send(room.host, { ...ready, side: 'blue' })
   send(room.guest, { ...ready, side: 'red' })
 }
@@ -82,6 +88,7 @@ function sendFrame(room, match) {
       out,
       switched,
       free,
+      sport: match.sport,
       rig: { chairs: match.rig.chairs },
     },
   }
@@ -123,6 +130,7 @@ async function startGame(room, ready = false) {
       Math.random,
       true,
       room.format === 'free',
+      room.player.sport,
     )
     game.match = match
     if (ready) sendReady(room)
@@ -295,6 +303,9 @@ export function lanRooms() {
           })
           return
         }
+        const player =
+          data.player === undefined ? defaultPlayer : parsePlayer(data.player)
+        if (!player) return fail('Invalid athlete. Check your selection.')
         if (data.type === 'host') {
           if (!Number.isInteger(data.venue) || data.venue < 0 || data.venue > 2)
             return fail('Invalid arena.')
@@ -305,6 +316,8 @@ export function lanRooms() {
           } while (rooms.has(code))
           room = {
             host: socket,
+            player,
+            custom: data.player !== undefined,
             guest: null,
             venue: data.venue,
             format,
@@ -319,6 +332,13 @@ export function lanRooms() {
           if (!available || available.host.readyState !== WebSocket.OPEN)
             return fail('Room not found. Check the code.')
           if (available.guest) return fail('Room is full.')
+          if (available.player.sport !== player.sport)
+            return fail(
+              'Choose ' +
+                available.player.sport +
+                ' in Athlete to join this room.',
+            )
+          available.guestPlayer = data.player === undefined ? null : player
           code = data.code
           room = available
           room.guest = socket

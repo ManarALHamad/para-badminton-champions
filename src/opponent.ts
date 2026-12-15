@@ -1,4 +1,5 @@
-﻿import { type Shot, type predict, strokes } from './flight.ts'
+import { full, seated, type Sport } from './sport.ts'
+import { type Shot, type predict, strokes } from './flight.ts'
 import { type Position, sign, type Side } from './rules.ts'
 import { clamp } from './movement.ts'
 export type Difficulty = 'Easy' | 'Medium' | 'Hard'
@@ -13,10 +14,13 @@ const tuning = {
   },
   Hard: { reaction: 0.16, error: 0.13, aim: 0.3, read: 0.91, judgment: 0.068 },
 }
-export function approach(target: Position, s: Side) {
+export function approach(target: Position, s: Side, sport: Sport = 'WH1') {
+  const w = full(sport) ? 2.26 : 1.04
   return {
-    x: clamp(target.x - 0.12 * sign(s)),
-    z: sign(s) * clamp(Math.abs(target.z) + 0.55, 2.53, 6.1),
+    x: clamp(target.x - 0.12 * sign(s), -w, w),
+    z:
+      sign(s) *
+      clamp(Math.abs(target.z) + 0.55, seated(sport) ? 2.53 : 0.64, 6.1),
   }
 }
 export class Opponent {
@@ -27,7 +31,9 @@ export class Opponent {
   swingTime = 0
   level: (typeof tuning)[Difficulty]
   random: () => number
-  constructor(level: Difficulty, random: () => number) {
+  sport: Sport
+  constructor(level: Difficulty, random: () => number, sport: Sport = 'WH1') {
+    this.sport = sport
     this.level = tuning[level]
     this.random = random
   }
@@ -46,7 +52,7 @@ export class Opponent {
     )
       ? 'Leave'
       : 'Read'
-    this.goal = approach(f.intercept, 1)
+    this.goal = approach(f.intercept, 1, this.sport)
     this.goal.x += noise() * p.error
     this.goal.z += noise() * p.error
   }

@@ -1,3 +1,5 @@
+import { profile } from './local'
+import type { Player } from './profile'
 import type { LanFormat, MatchFrame } from './matchFrame'
 import type { Shot } from './flight'
 
@@ -6,7 +8,12 @@ export type LanSide = 'blue' | 'red'
 
 type Hooks = {
   venue: () => number
-  ready: (venue: number, side: LanSide, format: LanFormat) => void
+  ready: (
+    venue: number,
+    side: LanSide,
+    format: LanFormat,
+    players: [Player, Player],
+  ) => void
   lobby: () => void
   peer: (pose: Pose) => void
   frame: (frame: MatchFrame) => void
@@ -78,7 +85,8 @@ export function bindLan(hooks: Hooks) {
         returnToLobby('Could not reach the LAN server. Try again.')
     }, 5000)
     connection.onopen = () => {
-      if (connection === socket) connection.send(JSON.stringify(request))
+      if (connection === socket)
+        connection.send(JSON.stringify({ ...request, player: profile.player }))
     }
     connection.onmessage = ({ data }) => {
       if (connection !== socket) return
@@ -96,7 +104,12 @@ export function bindLan(hooks: Hooks) {
         case 'ready':
           paired = true
           lobby.close()
-          hooks.ready(message.venue, message.side, message.format ?? 'practice')
+          hooks.ready(
+            message.venue,
+            message.side,
+            message.format ?? 'practice',
+            message.players,
+          )
           break
         case 'pose':
           if (paired) hooks.peer(message)

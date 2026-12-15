@@ -1,4 +1,5 @@
-﻿import { shots, type Shot } from './flight'
+import { storeProfile } from './local'
+import { shots, type Shot } from './flight'
 
 export const bindings = {
   Forward: 'KeyW',
@@ -75,6 +76,7 @@ export function configureKeys(root: HTMLElement) {
           for (const a of actions)
             localStorage.setItem('pbc.bind.' + a, bindings[a])
         } catch {}
+        storeProfile()
         button.blur()
         refresh()
       }
@@ -189,7 +191,9 @@ export function bindControls(
     knob.style.transform = `translate(${dx}px,${dy}px)`
     const axis = (v: number) => {
       const n = v / travel
-      return Math.abs(n) < 0.2 ? 0 : Math.sign(n) * Math.min(1, (Math.abs(n) - 0.2) / 0.8)
+      return Math.abs(n) < 0.2
+        ? 0
+        : Math.sign(n) * Math.min(1, (Math.abs(n) - 0.2) / 0.8)
     }
     stick.x = axis(dx)
     stick.z = axis(dy)

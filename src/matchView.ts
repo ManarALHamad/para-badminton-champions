@@ -1,9 +1,10 @@
-﻿import * as T from 'three'
+import * as T from 'three'
 import { batch, mesh, oval, rod, glowMap } from './geometry'
 import type { athlete } from './athlete'
 import type { MatchFrame } from './matchFrame'
 import { strokes } from './flight'
-import { wheelchair } from './rules'
+import { courtFor, serviceSign } from './rules'
+import { full, seated } from './sport'
 import type { Chair } from './movement'
 
 type Athlete = ReturnType<typeof athlete>
@@ -24,8 +25,10 @@ const rotation = new T.Quaternion()
 export function pose(a: Athlete, c: Chair, offset: number, angle: number) {
   a.root.position.set(offset + c.x, 0, c.z)
   a.root.rotation.y = angle + c.yaw
-  a.wheels[0].rotation.x = c.left
-  a.wheels[1].rotation.x = c.right
+  if (a.wheels.length) {
+    a.wheels[0].rotation.x = c.left
+    a.wheels[1].rotation.x = c.right
+  }
   a.pivot.quaternion.identity()
   a.bat.quaternion.copy(restBat)
 }
@@ -39,6 +42,8 @@ function swing(a: Athlete, m: MatchFrame, offset: number): boolean {
     .set(p.x + offset, p.y, p.z)
     .sub(a.root.position)
     .applyAxisAngle(up, -a.root.rotation.y)
+    .divideScalar(a.root.scale.x)
+    .sub(a.upper.position)
     .sub(a.pivot.position)
   const length = Math.min(0.912, Math.max(0.14, direction.length()))
   direction.normalize()
@@ -165,12 +170,15 @@ export function matchView(
     plane.rotation.x = -Math.PI / 2
     return plane
   }
-  tint(-1.535, 0, 3.03, 13.4)
-  tint(1.515, 0, 3.07, 3.96)
+  const unused = tint(-1.535, 0, 3.03, 13.4)
+  const front = tint(1.515, 0, 3.07, 3.96)
   const boxes = [tint(1.515, 6.32, 3.07, 0.76), tint(1.515, -6.32, 3.07, 0.76)]
+  const edges = [-1, 1].map((s) => tint(s * 2.82, 0, 0.46, 13.4))
+  const diagonals = [-1, 1].map((s) => tint(0, s * 4.34, 2.59, 4.72))
   let track = 0,
     depth = 0
   // The local player's own swing, shown the moment they press: a miss still swings.
+  let celebration = 0
   let flick = 0
   const flickTime = 0.38
   function punch() {
@@ -187,17 +195,48 @@ export function matchView(
     }
     group.visible = true
     const end = m.phase === 'Point' && m.switched ? -m.score.end : m.score.end
-    const offset = m.free ? 0 : wheelchair.offset * end
+    const court = courtFor(m.sport, m.free)
+    const offset = m.free ? 0 : court.offset * end
+    const service = ready || (m.lastShot === 'Serve' && m.phase === 'Rally')
+    unused.visible = !full(m.sport)
+    front.visible = seated(m.sport) || service
+    front.scale.x = full(m.sport) ? 5.18 / 3.07 : 1
+    front.position.x = full(m.sport) ? 0 : 1.515
+    for (const edge of edges)
+      edge.visible =
+        full(m.sport) || (!seated(m.sport) && service && edge.position.x > 0)
+    for (const plane of diagonals) {
+      plane.visible = full(m.sport) && service
+      plane.position.x =
+        -Math.sign(plane.position.z) *
+        serviceSign(m.score.points[m.score.server]) *
+        1.295 *
+        end
+    }
     lane.visible = !m.free
     lane.scale.x = end
-    for (const box of boxes)
-      box.visible = ready || (m.lastShot === 'Serve' && m.phase === 'Rally')
+    for (const box of boxes) box.visible = seated(m.sport) && service
     const [c, r] = m.rig.chairs
     pose(local, c, offset, 0)
     pose(remote, r, offset, Math.PI)
+    celebration = m.phase === 'Result' ? Math.min(1, celebration + dt * 3) : 0
+    local.animate(
+      dt,
+      c.speed,
+      c.yaw,
+      v.reduced,
+      m.score.winner === 0 ? celebration : 0,
+    )
+    remote.animate(
+      dt,
+      r.speed,
+      r.yaw,
+      v.reduced,
+      m.score.winner === 1 ? celebration : 0,
+    )
     const striker = (ready ? m.score.server : m.hitBy) ? remote : local
-    const struck = swing(striker, m, offset)
-    if (flick > 0) {
+    const struck = m.phase !== 'Result' && swing(striker, m, offset)
+    if (flick > 0 && m.phase !== 'Result') {
       if (!(struck && striker === local)) {
         const u = 1 - flick / flickTime
         const arc = Math.sin(u * Math.PI)
@@ -249,5 +288,14 @@ export function matchView(
     )
     camera.lookAt(offset + track * 0.25, 1.24, 2.12)
   }
-  return { group, draw, punch, swinging: () => flick > 0 }
+  return {
+    setPlayers(a: Athlete, b: Athlete) {
+      player = a
+      rival = b
+    },
+    group,
+    draw,
+    punch,
+    swinging: () => flick > 0,
+  }
 }

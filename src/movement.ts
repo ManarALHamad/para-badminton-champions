@@ -1,6 +1,7 @@
-﻿import RAPIER from '@dimforge/rapier3d-compat'
+import { seated, full, type Sport } from './sport.ts'
+import RAPIER from '@dimforge/rapier3d-compat'
 import { dt } from './flight.ts'
-import { sign, wheelchair, type Side } from './rules.ts'
+import { courtFor, sign, wheelchair, type Side } from './rules.ts'
 export const targets = [
   [1.95, 2],
   [-2, 5.4],
@@ -24,15 +25,18 @@ export async function movement() {
   const world = new RAPIER.World({ x: 0, y: 0, z: 0 })
   world.timestep = dt
   const chairs = [chair(), chair()]
+  const colliders: RAPIER.Collider[] = []
   const bodies = chairs.map(() => {
     const b = world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
         .lockRotations()
         .enabledTranslations(true, false, true),
     )
-    world.createCollider(
-      RAPIER.ColliderDesc.cylinder(0.3, wheelchair.radius).setFriction(0),
-      b,
+    colliders.push(
+      world.createCollider(
+        RAPIER.ColliderDesc.cylinder(0.3, wheelchair.radius).setFriction(0),
+        b,
+      ),
     )
     return b
   })
@@ -45,21 +49,36 @@ export async function movement() {
     )
   })
   const center = world.createCollider(RAPIER.ColliderDesc.cuboid(4, 1, 0.01))
+  let sport: Sport = 'WH1',
+    court = wheelchair
   let elapsed = 0,
     match = false
-  function reset(singles = false, server: Side = 0) {
+  function reset(
+    singles = false,
+    server: Side = 0,
+    kind: Sport = 'WH1',
+    service = 1,
+  ) {
+    sport = kind
+    court = courtFor(kind)
+    for (const collider of colliders) collider.setRadius(court.radius)
     elapsed = 0
     match = singles
-    center.setHalfExtents({ x: 4, y: 1, z: match ? wheelchair.short : 0.01 })
+    center.setHalfExtents({
+      x: 4,
+      y: 1,
+      z: match ? Math.max(0.01, court.short) : 0.01,
+    })
     for (const i of [0, 1] as const) {
       walls[i].setTranslation({
-        x: sign(i) * ((match ? wheelchair.half : 3.05) + 0.1),
+        x: sign(i) * ((match ? court.half : 3.05) + 0.1),
         y: 0,
         z: 0,
       })
       const z = sign(i) * (match && server === i ? 4 : 4.6)
-      Object.assign(chairs[i], chair(), { z })
-      bodies[i].setTranslation({ x: 0, y: 0, z }, true)
+      const x = match && full(kind) ? sign(i) * service * 1.12 : 0
+      Object.assign(chairs[i], chair(), { x, z })
+      bodies[i].setTranslation({ x, y: 0, z }, true)
       bodies[i].setLinvel({ x: 0, y: 0, z: 0 }, true)
     }
   }
@@ -67,6 +86,7 @@ export async function movement() {
   function drive(i: Side, x: number, z: number, steered = i === 1) {
     if (Math.abs(z) < 0.07) z = 0
     if (Math.abs(x) < 0.07) x = 0
+    if (!seated(sport)) steered = false
     const c = chairs[i],
       s = sign(i),
       len = Math.hypot(x, z)
@@ -104,7 +124,7 @@ export async function movement() {
     } else {
       // Manual translation follows court axes; yaw and wheel turn are visual.
       const current = bodies[i].linvel()
-      const rate = 3.45 / Math.max(1, len)
+      const rate = (seated(sport) ? 3.45 : 4.35) / Math.max(1, len)
       velocity.x = inputVelocity(current.x, x * rate)
       velocity.z = inputVelocity(current.z, z * rate)
       roll = velocity.x * forwardX + velocity.z * forwardZ
@@ -119,12 +139,16 @@ export async function movement() {
     for (let i = 0; i < 2; i++) {
       const v = bodies[i].translation(),
         c = chairs[i],
-        r = wheelchair.radius
-      const limit = (match ? wheelchair.half : 3.05) - r
+        r = court.radius
+      const limit = (match ? court.half : 3.05) - r
       c.x = clamp(v.x, -limit, limit)
       c.z =
         (i ? -1 : 1) *
-        clamp(Math.abs(v.z), (match ? wheelchair.short : 0.01) + r, 6.7 - r)
+        clamp(
+          Math.abs(v.z),
+          (match ? Math.max(0.01, court.short) : 0.01) + r,
+          6.7 - r,
+        )
     }
   }
   return {

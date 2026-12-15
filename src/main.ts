@@ -1,8 +1,12 @@
-﻿import { bindControls, onPress } from './controls'
+import { profile, storeProfile } from './local'
+import { opponent, type Player } from './profile'
+import { setupStudio } from './studio'
+import { bindControls, onPress } from './controls'
 import './style.css'
 import {
   createIcons,
   Volume2,
+  UserRound,
   VolumeX,
   Maximize,
   Minimize,
@@ -32,6 +36,7 @@ const sound = input('sound'),
   speed = input('speed')
 const { save, aid, visual } = preferences()
 const icons = {
+  User: UserRound,
   AudioOn: Volume2,
   AudioOff: VolumeX,
   Expand: Maximize,
@@ -110,19 +115,44 @@ async function boot() {
     },
   )
   const hud = matchHud(hit)
+  let celebration = 0
+  let players: [Player, Player] = [
+    profile.player,
+    opponent(profile.player.sport),
+  ]
+  setupStudio(() => home())
   const lan = bindLan({
     venue: () => venue,
-    ready: (arena, side, format) => {
+    ready: (arena, side, format, roster) => {
+      players = roster
       lanSide = side
       lanMatch = format !== 'practice'
-      view.venue(arena)
+      view.venue(arena, false)
       start('lan')
     },
     lobby: home,
     peer: ({ x, z, swing }) => view.peer(-x, -z, Boolean(swing)),
     frame: (frame) => {
       if (!lanMatch) return
+      const restarting =
+        networkFrame?.phase === 'Result' && frame.phase === 'Countdown'
       networkFrame = perspective(frame, lanSide === 'red' ? 1 : 0)
+      // A background tab can have throttled animation frames. Keep shared
+      // score, shot calls and server changes in sync with the room clock.
+      if (!networkHud) {
+        el('game').classList.toggle('free', Boolean(networkFrame.free))
+        hud.setup(networkFrame, lanSide, players)
+        hud.refresh()
+        el('retry').hidden = true
+        networkHud = true
+      }
+      hud.update(networkFrame)
+      if (restarting) {
+        dialog('results').close()
+        el('lan-rematch-status').hidden = true
+        ;(el('again') as HTMLButtonElement).disabled = false
+        resume()
+      }
     },
     rematch: () => {
       el('lan-rematch-status').hidden = false
@@ -135,6 +165,7 @@ async function boot() {
   }
   function settings() {
     save()
+    storeProfile()
     icon(
       'audio',
       sound.checked ? 'audio-on' : 'audio-off',
@@ -170,16 +201,11 @@ async function boot() {
         lan.input(x, z)
       }
       if (networkFrame) {
-        if (!networkHud) {
-          el('game').classList.toggle('free', Boolean(networkFrame.free))
-          hud.setup(networkFrame, lanSide)
-          hud.refresh()
-          el('retry').hidden = true
-          networkHud = true
-        }
         view.draw(networkFrame, visual, dt)
-        hud.update(networkFrame)
-        if (networkFrame.phase === 'Result') {
+        if (
+          networkFrame.phase === 'Result' &&
+          (visual.reduced || (celebration += frameMs) > 1000)
+        ) {
           stop()
           hud.result(networkFrame)
           return
@@ -189,7 +215,10 @@ async function boot() {
       match.step(dt, x, z, aid)
       view.draw(match, visual, dt)
       hud.update(match)
-      if (match.phase === 'Result') {
+      if (
+        match.phase === 'Result' &&
+        (visual.reduced || (celebration += frameMs) > 1000)
+      ) {
         stop()
         hud.result(match)
         return
@@ -231,6 +260,7 @@ async function boot() {
     el('pad').classList.toggle('simple', aid.simple)
     hud.refresh()
     view.setFixed(visual.reduced)
+    celebration = 0
     playing = true
     last = performance.now()
     request = requestAnimationFrame(tick)
@@ -253,7 +283,9 @@ async function boot() {
     el('restart').hidden = mode === 'lan'
     el('game').hidden = false
     el('home').hidden = true
-    rig.reset()
+    if (!lanSide) players = [profile.player, opponent(profile.player.sport)]
+    view.roster(...players)
+    rig.reset(false, 0, profile.player.sport)
     match =
       mode === 'match'
         ? new Game(
@@ -261,10 +293,14 @@ async function boot() {
             input('difficulty').value as Difficulty,
             input('format').value === 'quick',
             play,
+            Math.random,
+            false,
+            false,
+            profile.player.sport,
           )
         : null
-    view.reset(false, visual.reduced, lanSide)
-    hud.setup(match)
+    view.reset(false, visual.reduced, lanSide, lanMatch || !!match)
+    hud.setup(match, null, players)
     if (match) view.draw(match, visual, 0)
     else target()
     resume()
@@ -291,6 +327,7 @@ async function boot() {
     networkFrame = null
     el('home').hidden = false
     el('game').hidden = true
+    view.roster(profile.player, opponent(profile.player.sport))
     view.venue(venue)
     view.reset(true, visual.reduced)
   }
@@ -358,7 +395,9 @@ async function boot() {
   const freeMouse = () => lanMatch && playing && Boolean(networkFrame?.free)
   window.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'mouse' || !freeMouse()) return
-    if ((e.target as Element).closest('button, dialog, a, input, select, label'))
+    if (
+      (e.target as Element).closest('button, dialog, a, input, select, label')
+    )
       return
     if (e.button === 0) hit(null)
     else if (e.button === 2) hit('Smash')
