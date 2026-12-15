@@ -13,6 +13,7 @@ type Hooks = {
   rematch: () => void
 }
 
+const unit = (n: number) => Math.max(-1, Math.min(1, n))
 export function bindLan(hooks: Hooks) {
   const get = (id: string) => document.getElementById(id)!
   const lobby = get('lan-room') as HTMLDialogElement
@@ -154,9 +155,10 @@ export function bindLan(hooks: Hooks) {
   return {
     disconnect,
     send: (pose: Pose) => send({ type: 'pose', ...pose }),
-    input: (x: number, z: number) => send({ type: 'input', x, z }),
+    input: (x: number, z: number) =>
+      send({ type: 'input', x: unit(x), z: unit(z) }),
     hit: (shot: Shot | null, x: number, z: number) =>
-      send({ type: 'hit', shot, x, z }),
+      send({ type: 'hit', shot, x: unit(x), z: unit(z) }),
     replay: () => send({ type: 'rematch' }),
   }
 }

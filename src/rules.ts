@@ -11,6 +11,8 @@ export const wheelchair = {
   service: 5.94,
   radius: 0.49,
 }
+// Free-roam rooms judge the shuttle against the painted singles court.
+export const openCourt = { ...wheelchair, half: 2.59 }
 export function inCourt(
   p: Position,
   side: Side,

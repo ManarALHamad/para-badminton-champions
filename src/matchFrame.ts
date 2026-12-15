@@ -2,7 +2,7 @@ import type { Match } from './match'
 import type { Chair } from './movement'
 import type { Side } from './rules'
 
-export type LanFormat = 'quick' | 'standard' | 'practice'
+export type LanFormat = 'quick' | 'standard' | 'practice' | 'free'
 export type MatchFrame = Pick<
   Match,
   | 'phase'
@@ -20,6 +20,7 @@ export type MatchFrame = Pick<
   | 'forecast'
   | 'out'
   | 'switched'
+  | 'free'
 > & {
   rig: { chairs: Chair[] }
   score: Pick<

@@ -82,6 +82,7 @@
         <div id="knob"></div>
       </div>
       <button id="swing" aria-label="Swing racket">Swing</button>
+      <button id="heavy" aria-label="Heavy hit">Smash</button>
     </section>
     <dialog id="lan-room" aria-label="LAN Multiplayer" closedby="any">
       <h2 id="lan-title">LAN Multiplayer</h2>
@@ -90,9 +91,9 @@
           Play a singles match or practice together on the same trusted network.
         </p>
         <label>Room mode<select id="lan-format">
+          <option value="free" selected>Practice · Free movement</option>
           <option value="quick">Quick match · First to 5</option>
           <option value="standard">Standard · Best of 3</option>
-          <option value="practice">Practice · No score</option>
         </select></label>
         <button id="lan-host" class="primary">Host Room</button>
         <form id="lan-join-form">

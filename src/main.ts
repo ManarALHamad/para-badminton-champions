@@ -171,6 +171,7 @@ async function boot() {
       }
       if (networkFrame) {
         if (!networkHud) {
+          el('game').classList.toggle('free', Boolean(networkFrame.free))
           hud.setup(networkFrame, lanSide)
           hud.refresh()
           el('retry').hidden = true
@@ -241,6 +242,7 @@ async function boot() {
     dialog('results').close()
     if (mode !== 'lan') lanSide = null
     if (mode !== 'lan') lanMatch = false
+    el('game').classList.remove('free')
     networkFrame = null
     networkHud = false
     el('lan-rematch-status').hidden = true
@@ -296,9 +298,11 @@ async function boot() {
     if (!playing) return
     if (lanMatch) {
       const { x, z } = controls.state
+      view.swingNow()
       lan.hit(shot, x, z)
       return
     }
+    if (match) view.swingNow()
     if (match)
       match.press(
         shot,
@@ -349,6 +353,19 @@ async function boot() {
     home()
   }
   onPress(el('swing'), () => hit(null))
+  onPress(el('heavy'), () => hit('Smash'))
+  // Free-roam LAN rooms: left click is a light hit, right click a heavy hit.
+  const freeMouse = () => lanMatch && playing && Boolean(networkFrame?.free)
+  window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || !freeMouse()) return
+    if ((e.target as Element).closest('button, dialog, a, input, select, label'))
+      return
+    if (e.button === 0) hit(null)
+    else if (e.button === 2) hit('Smash')
+  })
+  window.addEventListener('contextmenu', (e) => {
+    if (freeMouse()) e.preventDefault()
+  })
   document.addEventListener('click', (e) => {
     if (
       (e.target as Element).closest(

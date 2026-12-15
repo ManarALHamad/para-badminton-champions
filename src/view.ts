@@ -199,7 +199,8 @@ export function createView(canvas: HTMLCanvasElement) {
         !dirty &&
         current === m &&
         previousPhase === m.phase &&
-        m.phase !== 'Rally'
+        m.phase !== 'Rally' &&
+        !court.swinging()
       )
         return
       previousPhase = m.phase
@@ -239,6 +240,11 @@ export function createView(canvas: HTMLCanvasElement) {
     },
     hit() {
       swing = 0.38
+    },
+    // Local swing in a match room: plays at once, even when nothing is in reach.
+    swingNow() {
+      court.punch()
+      dirty = true
     },
     target(point: number[]) {
       dirty = true

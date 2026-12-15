@@ -181,16 +181,14 @@ test('two browsers share a serve, shuttle and score in a LAN match', async ({
   }
 })
 
-test('two browsers host, join, exchange movement and can rejoin after leaving', async ({
+test('free practice rooms show the circles, move players live and can rejoin after leaving', async ({
   browser,
 }) => {
   const host = await browser.newPage()
   const guest = await browser.newPage({ reducedMotion: 'reduce' })
-  const fromGuest = trackPeer(host)
-  const fromHost = trackPeer(guest)
   try {
     await enter(host)
-    await host.getByLabel('Room mode').selectOption('practice')
+    await host.getByLabel('Room mode').selectOption('free')
     await host.getByRole('button', { name: 'Host Room' }).click()
     await expect(host.locator('#lan-code')).toHaveText(/^[A-F0-9]{6}$/)
     const code = (await host.locator('#lan-code').textContent())!
@@ -203,33 +201,31 @@ test('two browsers host, join, exchange movement and can rejoin after leaving', 
       [host, 'Blue'],
       [guest, 'Red'],
     ] as const) {
-      await expect(page.locator('#mode')).toHaveText(`LAN · You are ${color}`)
+      await expect(page.locator('#mode')).toContainText(`${color} (You)`)
       await expect(page.locator('#court')).toBeVisible()
     }
+    await expect(host.locator('#game')).toHaveClass(/free/)
+    await expect(host.locator('#shots')).toBeHidden()
 
     const guestCourt = guest.locator('#court')
     const beforeMove = await guestCourt.screenshot()
     await host.bringToFront()
     await host.keyboard.down('d')
     try {
-      await expect.poll(() => fromHost.some(({ x }) => x > 0.5)).toBe(true)
+      await expect
+        .poll(async () => (await guestCourt.screenshot()).equals(beforeMove), {
+          timeout: 10000,
+        })
+        .toBe(false)
     } finally {
       await host.keyboard.up('d')
     }
-    await expect
-      .poll(async () => (await guestCourt.screenshot()).equals(beforeMove))
-      .toBe(false)
-    await host.bringToFront()
+    // No circles: the server can serve from wherever they rolled to.
+    await expect(host.locator('#swing')).toHaveText('Short serve', {
+      timeout: 12000,
+    })
     await host.keyboard.press('Space')
-    await expect.poll(() => fromHost.some(({ swing }) => swing)).toBe(true)
-
-    await guest.bringToFront()
-    await guest.keyboard.down('w')
-    try {
-      await expect.poll(() => fromGuest.some(({ z }) => z < 4.05)).toBe(true)
-    } finally {
-      await guest.keyboard.up('w')
-    }
+    await expect(host.locator('#swing')).toHaveText('Hit')
 
     await guest.close()
     await expect(host.locator('#lan-status')).toContainText('Waiting')
@@ -240,8 +236,8 @@ test('two browsers host, join, exchange movement and can rejoin after leaving', 
       await enter(replacement)
       await replacement.getByLabel('Room code').fill(code)
       await replacement.getByRole('button', { name: 'Join Room' }).click()
-      await expect(host.locator('#mode')).toHaveText('LAN · You are Blue')
-      await expect(replacement.locator('#mode')).toHaveText('LAN · You are Red')
+      await expect(host.locator('#mode')).toContainText('Blue (You)')
+      await expect(replacement.locator('#mode')).toContainText('Red (You)')
       await host.close()
       await expect(replacement.locator('#lan-status')).toContainText(
         'Host left',

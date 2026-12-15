@@ -117,7 +117,7 @@ export function matchHud(hit: (s: Shot | null) => void) {
   }
   function refresh() {
     const single = !network && input('single').checked
-    buttons.hidden = single
+    buttons.hidden = single || el('game').classList.contains('free')
     el('pad').hidden =
       el('game').classList.contains('match') &&
       (single || (!network && input('auto').checked))
@@ -165,10 +165,19 @@ export function matchHud(hit: (s: Shot | null) => void) {
     }
     label('call', note)
     el('call').classList.toggle('hot', note === 'Hit now' || serve)
-    label('swing', serve ? 'Serve' : 'Hit')
+    label('swing', serve ? (m.free ? 'Short serve' : 'Serve') : 'Hit')
+    label('heavy', serve ? 'Deep serve' : 'Smash')
     if (swing.getAttribute('aria-label') !== swing.textContent)
       swing.setAttribute('aria-label', swing.textContent!)
-    label('grade', m.feedback || key + ' · Hit')
+    label(
+      'grade',
+      m.feedback ||
+        (m.free
+          ? matchMedia('(pointer: fine)').matches
+            ? 'Click · light   Right-click · heavy'
+            : 'Hit · light   Smash · heavy'
+          : key + ' · Hit'),
+    )
     if (meter.value !== m.power) meter.value = m.power
     if (meter.title !== 'Power ' + m.power + '%')
       meter.title = 'Power ' + m.power + '%'

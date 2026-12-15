@@ -928,3 +928,31 @@ kbd {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Free-roam LAN practice: two hits, no shot grid */
+#heavy {
+  display: none;
+}
+#game.free #shots {
+  display: none !important;
+}
+@media (min-width: 991px) and (pointer: fine) {
+  #game.free.match #swing {
+    left: auto;
+    right: 4%;
+  }
+}
+@media (any-pointer: coarse), (max-width: 850px) {
+  #game.free #heavy {
+    display: flex;
+    position: absolute;
+    right: 12px;
+    bottom: 68px;
+    width: 66px;
+    height: 46px;
+    padding: 0 4px;
+    font-size: 12px;
+    line-height: 1.1;
+    text-align: center;
+  }
+}

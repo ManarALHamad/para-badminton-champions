@@ -11,7 +11,16 @@
 } from './flight.ts'
 import { clamp, type Rig } from './movement.ts'
 import { Opponent, approach, type Difficulty } from './opponent.ts'
-import { inCourt, legalService, other, Score, sign, type Side } from './rules.ts'
+import {
+  inCourt,
+  legalService,
+  openCourt,
+  other,
+  Score,
+  sign,
+  wheelchair,
+  type Side,
+} from './rules.ts'
 
 export type Effect =
   | 'ground'
@@ -61,6 +70,10 @@ export class Match {
   switched = false
   random: () => number
   effect: (name: Effect) => void
+  // Free-roam rooms: whole-court movement, no resets, serve whenever you are ready.
+  readonly free: boolean
+  private readonly court = wheelchair
+  private returnFrom = { x: 0, y: 0, z: 0 }
   constructor(
     rig: Rig,
     level: Difficulty,
@@ -68,8 +81,12 @@ export class Match {
     effect: (name: Effect) => void,
     random = Math.random,
     pvp = false,
+    free = false,
   ) {
     this.rig = rig
+    this.free = free
+    this.court = free ? openCourt : wheelchair
+    if (free) rig.reset(false)
     this.score = new Score(quick)
     this.random = random
     this.bot = pvp ? null : new Opponent(level, random)
@@ -78,14 +95,11 @@ export class Match {
   }
   prepare() {
     const s = this.score.server
-    this.rig.reset(true, s)
+    if (!this.free) this.rig.reset(true, s)
     this.bot?.recover()
     if (s && this.bot) this.bot.state = 'Serve'
-    Object.assign(this.ball, shuttle(), {
-      x: sign(s) * 0.46,
-      y: 0.78,
-      z: sign(s) * 3.36,
-    })
+    Object.assign(this.ball, shuttle(), this.serveBall())
+
     this.forecast = null
     this.feedback = ''
     this.message = ''
@@ -95,8 +109,18 @@ export class Match {
     this.time = 0
     this.cooldown = 0
   }
+  private serveBall() {
+    const s = this.score.server
+    if (!this.free)
+      return { x: sign(s) * 0.46, y: 0.78, z: sign(s) * 3.36 }
+    const chair = this.rig.chairs[s]
+    return { x: chair.x + sign(s) * 0.46, y: 0.78, z: chair.z - sign(s) * 0.64 }
+  }
   award(winner: Side, reason: string) {
     this.switched = this.score.award(winner)
+    if (this.free) {
+      this.returnFrom = { x: this.ball.x, y: this.ball.y, z: this.ball.z }
+    }
     const name = this.bot ? (winner ? 'Alex' : 'You') : (winner ? 'Red' : 'Blue')
     this.message =
       name + ' +1 · ' + reason + (this.switched ? ' · Change ends' : '')
@@ -116,7 +140,7 @@ export class Match {
       side === 1 && this.bot
         ? this.bot.aim(shot, player)
         : {
-            x: s * (aim * (shot === 'Serve' ? 0.62 : 1.02) + noise() * error),
+            x: s * (aim * (shot === 'Serve' ? 0.62 : this.free ? 1.8 : 1.02) + noise() * error),
             z:
               s *
               (-strokes[shot].depth + noise() * error +
@@ -133,6 +157,7 @@ export class Match {
     }
     if (
       shot === 'Serve' &&
+      !this.free &&
       !legalService(
         this.rig.chairs[side],
         opponent,
@@ -160,7 +185,8 @@ export class Match {
     if (side === 0 || !this.bot) this.power = Math.min(100, Math.round(speed * 3.7))
     this.forecast = f
     this.out =
-      f.event === 'Net' || !inCourt(f.landing, this.receiver, shot === 'Serve')
+      f.event === 'Net' ||
+      !inCourt(f.landing, this.receiver, shot === 'Serve', this.court)
     if (side === 0) {
       this.bot?.watch(f, this.out)
       this.goal = { x: 0, z: 4.42 }
@@ -185,7 +211,14 @@ export class Match {
     if (side === 1 && this.bot) return
     if (this.phase === 'Ready' && this.score.server === side) {
       this.feedback = 'Serve'
-      this.strike(side, 'Serve', x, 1, depthAim)
+      // Light serves land short, heavy serves land deep.
+      this.strike(
+        side,
+        'Serve',
+        x,
+        1,
+        this.free ? (shot === 'Smash' ? -0.7 : 0.6) : depthAim,
+      )
       return
     }
     if (
@@ -198,20 +231,33 @@ export class Match {
       return
     this.pressDelta = this.flight - this.forecast.intercept.time
     this.cooldown = 0.22
-    if (this.pressDelta < -0.29 * assist.window) {
+    // Free rooms buffer an early press: the swing fires when the shuttle arrives
+    // and counts as a Good hit, so network lag and eager taps are never wasted.
+    const early = this.free && this.pressDelta < -0.29 * assist.window
+    const wait = this.pressDelta
+    if (early) this.pressDelta = -0.1
+    else if (this.pressDelta < -0.29 * assist.window) {
       this.feedback = 'Early'
       this.effect('miss')
       return
     }
-    this.pending =
-      assist.single || !shot || shot === 'Serve'
+    this.pending = this.free
+      ? this.pick(side, shot)
+      : assist.single || !shot || shot === 'Serve'
         ? Math.abs(this.rig.chairs[other(side)].z) > 4.75
           ? 'Drop'
           : 'Clear'
         : shot
     this.swingX = x
     this.swingWindow = assist.window
-    this.delay = Math.max(0, -this.pressDelta - 0.035)
+    this.delay = Math.max(0, -wait - 0.035)
+  }
+  // Light hit: clear, or a drop when the rival is deep. Heavy hit: smash from a
+  // high contact, otherwise a flat drive.
+  private pick(side: Side, shot: Shot | null): Shot {
+    if (shot === 'Smash')
+      return this.forecast && this.forecast.intercept.y >= 1.1 ? 'Smash' : 'Drive'
+    return Math.abs(this.rig.chairs[other(side)].z) > 4.75 ? 'Drop' : 'Clear'
   }
   // Each input is local to its player: positive X is right, negative Z is forward.
   step(
@@ -232,7 +278,11 @@ export class Match {
     const c = this.rig.chairs[side]
     const goal = side === 0 ? this.goal : this.guestGoal
     const s = sign(side)
-    const auto = assist.automatic || assist.single
+    // A queued swing slides the chair under the shuttle in free rooms.
+    const auto =
+      assist.automatic ||
+      assist.single ||
+      (this.free && this.pending !== null && this.receiver === side)
     this.rig.drive(
       side,
       auto ? clamp((goal.x - c.x) * 3) : x * s,
@@ -241,11 +291,49 @@ export class Match {
     )
   }
   tick(x: number, z: number, assist: Assistance, guest?: MatchInput) {
+    if (this.free && this.phase !== 'Rally') {
+      // Chairs stay under player control between rallies.
+      this.driveHuman(0, x, z, assist)
+      if (guest) this.driveHuman(1, guest.x, guest.z, guest.assist)
+      else this.rig.drive(1, 0, 0, false)
+      this.rig.integrate()
+      // Until the serve, the server holds the shuttle at the racket.
+      if (this.phase === 'Countdown' || this.phase === 'Ready') {
+        const s = this.score.server,
+          c = this.rig.chairs[s]
+        Object.assign(this.ball, {
+          x: c.x + sign(s) * 0.46,
+          y: 0.78,
+          z: c.z - sign(s) * 0.64,
+        })
+      }
+    }
     if (this.phase === 'Countdown') {
       if (this.time >= 3) {
         this.phase = 'Ready'
         this.time = 0
         this.effect('whistle')
+      }
+      return
+    }
+    if (this.phase === 'Point' && this.free) {
+      // Hold on the result, then fly the shuttle to the next server.
+      const pause = 0.9,
+        fly = 1.1,
+        p = Math.min(1, Math.max(0, (this.time - pause) / fly))
+      if (p > 0) {
+        const to = this.serveBall(),
+          e = p * p * (3 - 2 * p),
+          b = this.ball
+        b.x = this.returnFrom.x + (to.x - this.returnFrom.x) * e
+        b.z = this.returnFrom.z + (to.z - this.returnFrom.z) * e
+        b.y =
+          this.returnFrom.y + (to.y - this.returnFrom.y) * e + Math.sin(Math.PI * p) * 1.2
+        b.vx = b.vy = b.vz = 0
+      }
+      if (this.time >= pause + fly) {
+        this.prepare()
+        this.phase = 'Ready'
       }
       return
     }
@@ -288,7 +376,7 @@ export class Match {
       this.effect(event === 'Net' ? 'net' : 'ground')
       const valid =
         event === 'Floor' &&
-        inCourt(b, this.receiver, this.lastShot === 'Serve')
+        inCourt(b, this.receiver, this.lastShot === 'Serve', this.court)
       this.award(
         valid ? this.hitBy : this.receiver,
         valid

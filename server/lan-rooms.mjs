@@ -5,7 +5,7 @@ import { shots } from '../src/flight.ts'
 import { Match } from '../src/match.ts'
 import { movement } from '../src/movement.ts'
 
-const formats = new Set(['quick', 'standard', 'practice'])
+const formats = new Set(['quick', 'standard', 'practice', 'free'])
 const frameRate = 30
 const matchSpeed = 0.75
 const inputTtl = 250
@@ -16,6 +16,8 @@ const assist = Object.freeze({
   single: false,
   window: 1,
 })
+// Free rooms give a little more room on swing timing.
+const freeAssist = Object.freeze({ ...assist, window: 1.5 })
 const neutral = { x: 0, z: 0, assist }
 const axis = (value) => Number.isFinite(value) && Math.abs(value) <= 1
 
@@ -50,6 +52,7 @@ function sendFrame(room, match) {
     forecast,
     out,
     switched,
+    free,
   } = match
   const packet = {
     type: 'frame',
@@ -78,6 +81,7 @@ function sendFrame(room, match) {
       forecast,
       out,
       switched,
+      free,
       rig: { chairs: match.rig.chairs },
     },
   }
@@ -114,10 +118,11 @@ async function startGame(room, ready = false) {
     const match = new Match(
       rig,
       'Medium',
-      room.format === 'quick',
+      room.format === 'quick' || room.format === 'free',
       () => {},
       Math.random,
       true,
+      room.format === 'free',
     )
     game.match = match
     if (ready) sendReady(room)
@@ -166,11 +171,21 @@ function handleGameMessage(room, socket, data, now) {
     game.inputs[side] = { x: data.x, z: data.z, assist, until: now + inputTtl }
   } else if (
     data.type === 'hit' &&
-    (data.shot === null || shots.includes(data.shot))
+    // Free rooms have two hits: light (null) and heavy (Smash).
+    (data.shot === null ||
+      (room.format === 'free'
+        ? data.shot === 'Smash'
+        : shots.includes(data.shot)))
   ) {
     if (now - game.lastHit[side] < hitInterval) return
     game.lastHit[side] = now
-    match.pressFor(side, data.shot, assist, data.x, data.z)
+    match.pressFor(
+      side,
+      data.shot,
+      room.format === 'free' ? freeAssist : assist,
+      data.x,
+      data.z,
+    )
   }
 }
 

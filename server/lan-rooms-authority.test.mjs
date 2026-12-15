@@ -159,6 +159,45 @@ test('standard rooms reject peer poses and simulated state, and expire movement 
   expect(host.frame()).toEqual(guest.frame())
 })
 
+test('free rooms are authoritative, take only light and heavy hits and let the server serve anywhere', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  start()
+  const { host, guest } = await pair('free')
+  await vi.waitFor(() =>
+    expect(guest.messages[0]).toEqual({
+      type: 'ready',
+      side: 'red',
+      venue: 1,
+      format: 'free',
+    }),
+  )
+  await vi.waitFor(() => expect(guest.frame()).toBeDefined())
+  expect(host.frame()).toMatchObject({
+    free: true,
+    score: { points: [0, 0], quick: true },
+  })
+  expect(host.frame().spots).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(4200)
+  expect(guest.frame().phase).toBe('Ready')
+  // The guest is not the server; six-shot names are not accepted from clients.
+  guest.send({ type: 'hit', shot: null, x: 0, z: 0 })
+  host.send({ type: 'hit', shot: 'Clear', x: 0, z: 0 })
+  await vi.advanceTimersByTimeAsync(150)
+  expect(guest.frame().phase).toBe('Ready')
+  expect(guest.frame().strokesPlayed).toBe(0)
+  // The server decides where the shuttle is: it follows the server's chair.
+  host.send({ type: 'input', x: 0.6, z: 0 })
+  await vi.advanceTimersByTimeAsync(300)
+  const chair = host.frame().rig.chairs[0]
+  expect(chair.x).toBeGreaterThan(0.1)
+  expect(host.frame().ball.x).toBeCloseTo(chair.x + 0.46, 1)
+  host.send({ type: 'hit', shot: 'Smash', x: 0, z: 0 })
+  await vi.advanceTimersByTimeAsync(100)
+  expect(host.frame().phase).toBe('Rally')
+  expect(host.frame().lastShot).toBe('Serve')
+  expect(host.frame()).toEqual(guest.frame())
+})
+
 test('an omitted format still relays only sanitized practice poses', async () => {
   start()
   const { host, guest } = await pair(undefined)
