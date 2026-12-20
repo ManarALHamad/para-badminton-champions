@@ -194,23 +194,10 @@ export class Match {
                 (shot === 'Serve' ? clamp(depthAim) * 1.12 : 0)),
           }
     if (this.free && side === 1 && this.bot && shot !== 'Serve') target.x *= 1.6
-    if (this.free && !(side === 1 && this.bot)) {
-      if (point) {
-        // Pointed shot: land near the aimed spot, with less accuracy on a poor swing.
-        const reach = error * 0.6
-        target.x = clamp(point.x + noise() * reach, -2.5, 2.5)
-        target.z =
-          -s *
-          clamp(
-            Math.abs(point.z) + noise() * reach,
-            courtFor(this.sport, true).short + 0.07,
-            shot === 'Serve' ? 5.8 : 6.3,
-          )
-      } else if (shot !== 'Serve') {
-        // Stick or key aim: forward shortens the shot, back lengthens it.
-        const depth = clamp(strokes[shot].depth + depthAim * 1.6, 1.5, 6.3)
-        target.z = -s * (depth + noise() * error * 0.4)
-      }
+    if (this.free && !point && !(side === 1 && this.bot) && shot !== 'Serve') {
+      // Stick or key aim: forward shortens the shot, back lengthens it.
+      const depth = clamp(strokes[shot].depth + depthAim * 1.6, 1.5, 6.3)
+      target.z = -s * (depth + noise() * error * 0.4)
     }
     if (full(this.sport) && !this.free) {
       if (shot === 'Serve')
@@ -225,6 +212,21 @@ export class Match {
       else target.x *= 1.52
     }
     if (!seated(this.sport) && shot === 'Drop') target.z -= s * 0.85
+    // Pointed shot: land near the aimed spot (poor timing spreads it). Serves in
+    // matches keep their legal diagonal.
+    if (point && !(side === 1 && this.bot) && (this.free || shot !== 'Serve')) {
+      const court = courtFor(this.sport, this.free)
+      const reach = error * 0.6,
+        half = this.free ? 2.5 : court.half - 0.08
+      target.x = clamp(point.x + noise() * reach, -half, half)
+      target.z =
+        -s *
+        clamp(
+          Math.abs(point.z) + noise() * reach,
+          Math.max(0.9, court.short + 0.07),
+          shot === 'Serve' ? 5.8 : this.free ? 6.3 : court.long - 0.1,
+        )
+    }
     let speed = launch(b, shot, target, quality)
     let f = predict(b, this.sport)
     // Lower contacts need more lift. A well timed stroke can still skim the tape.

@@ -189,7 +189,6 @@ function handleGameMessage(room, socket, data, now) {
     // for the guest, whose camera looks from the other end.
     const point = data.aim
     const aim =
-      room.format === 'free' &&
       point &&
       typeof point === 'object' &&
       Number.isFinite(point.x) &&

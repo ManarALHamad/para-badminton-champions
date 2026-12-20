@@ -156,6 +156,7 @@ export function matchView(
   reticle.visible = false
   group.add(reticle)
   let aimPoint: { x: number; z: number } | null = null
+  let laneOffset = 0
   function setAim(p: { x: number; z: number } | null) {
     aimPoint = p
   }
@@ -221,6 +222,7 @@ export function matchView(
     const end = m.phase === 'Point' && m.switched ? -m.score.end : m.score.end
     const court = courtFor(m.sport, m.free)
     const offset = m.free ? 0 : court.offset * end
+    laneOffset = offset
     const service = ready || (m.lastShot === 'Serve' && m.phase === 'Rally')
     unused.visible = !full(m.sport)
     front.visible = seated(m.sport) || service
@@ -258,7 +260,7 @@ export function matchView(
       v.reduced,
       m.score.winner === 1 ? celebration : 0,
     )
-    reticle.visible = Boolean(aimPoint && m.free && m.phase !== 'Result')
+    reticle.visible = Boolean(aimPoint && m.phase !== 'Result')
     if (aimPoint) reticle.position.set(aimPoint.x + offset, 0.02, aimPoint.z)
     const striker = (ready ? m.score.server : m.hitBy) ? remote : local
     const struck = m.phase !== 'Result' && swing(striker, m, offset)
@@ -323,6 +325,7 @@ export function matchView(
     draw,
     punch,
     setAim,
+    lane: () => laneOffset,
     swinging: () => flick > 0,
   }
 }

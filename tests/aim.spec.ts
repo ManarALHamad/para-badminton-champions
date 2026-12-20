@@ -62,3 +62,32 @@ test('different aims give different landings and the shot follows the depth', as
   expect(['Smash', 'Drive']).toContain(smash.shot)
   expect(Math.abs(smash.x - 1)).toBeLessThan(0.8)
 })
+
+// Match modes: the six shots keep their buttons, the mouse only chooses the spot.
+for (const sport of ['WH1', 'SL3', 'SL4'] as const)
+  for (const shot of ['Clear', 'Drop', 'Smash'] as const)
+    test(`${sport} match: a ${shot} lands on the pointed spot inside the court`, async () => {
+      const rig = await movement()
+      try {
+        const m = new Match(rig, 'Easy', true, () => {}, () => 0.5, false, false, sport)
+        const auto = { ...aid, automatic: true }
+        // The AI serves first, so the human is the receiver.
+        m.score.server = 1
+        m.prepare()
+        m.step(3.1, 0, 0, auto)
+        for (let i = 0; i < 300 && m.phase !== 'Rally'; i++) m.step(dt, 0, 0, auto)
+        expect(m.phase).toBe('Rally')
+        const left = m.forecast!.intercept.time - 0.1
+        while (m.phase === 'Rally' && m.flight < left) m.step(dt, 0, 0, auto)
+        // Aim at the far left of the singles lane, mid court.
+        m.press(shot, auto, 0, 0, { x: -1.1, z: -4.2 })
+        for (let i = 0; i < 200 && m.strokesPlayed < 2; i++) m.step(dt, 0, 0, auto)
+        expect(m.strokesPlayed).toBe(2)
+        expect(m.hitBy).toBe(0)
+        const l = m.forecast!.landing
+        expect(Math.abs(l.x - -1.1)).toBeLessThan(0.45)
+        expect(Math.abs(l.z - -4.2)).toBeLessThan(0.9)
+      } finally {
+        rig.dispose()
+      }
+    })

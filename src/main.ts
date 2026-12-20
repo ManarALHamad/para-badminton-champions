@@ -326,7 +326,12 @@ async function boot() {
   // (touch, pad, or a pointer over your own half) to use stick/auto aim.
   let pointer: { x: number; y: number } | null = null
   function aimSpot() {
-    if (!pointer || !el('game').classList.contains('free')) return null
+    if (
+      !pointer ||
+      !input('mouseaim').checked ||
+      !el('game').classList.contains('match')
+    )
+      return null
     const p = view.aim(pointer.x, pointer.y)
     if (!p || p.z > -1) return null
     return {
@@ -405,7 +410,7 @@ async function boot() {
     if (e.pointerType !== 'mouse') return
     pointer = { x: e.clientX, y: e.clientY }
     const over = (e.target as Element).closest?.('button, dialog, a, input, select, label')
-    view.setAim(freeMouse() && !over ? aimSpot() : null)
+    view.setAim(playing && !over ? aimSpot() : null)
   }
   window.addEventListener('pointermove', track)
   window.addEventListener('pointerdown', track, true)

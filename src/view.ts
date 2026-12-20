@@ -243,8 +243,9 @@ export function createView(canvas: HTMLCanvasElement) {
         ),
         camera,
       )
+      // Lane-local x, like the match, so the lane offset is removed.
       return raycaster.ray.intersectPlane(floor, spot)
-        ? { x: spot.x, z: spot.z }
+        ? { x: spot.x - court.lane(), z: spot.z }
         : null
     },
     setAim(p: { x: number; z: number } | null) {

@@ -162,3 +162,44 @@ test('the mouse aims: a reticle follows the pointer over the rival half and clic
   await expect(page.locator('#swing')).toHaveText('Hit')
   expect(errors).toEqual([])
 })
+
+test('mouse aiming works in Play vs AI and the Settings switch turns it off and keeps that choice', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 650 })
+  // Reduced motion freezes the idle sway so two screenshots differ only by the reticle.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await expect(page.locator('#play')).toBeVisible()
+  await page.click('#settings')
+  await expect(page.locator('#mouseaim')).toBeChecked()
+  await page.click('#preferences form button')
+  const reticleShots = async () => {
+    await page.mouse.move(450, 280, { steps: 3 })
+    await page.waitForTimeout(250)
+    const a = await page.locator('#court').screenshot()
+    await page.mouse.move(700, 280, { steps: 3 })
+    await page.waitForTimeout(250)
+    return [a, await page.locator('#court').screenshot()]
+  }
+  const startMatch = async () => {
+    await page.click('#play')
+    await page.click('#start')
+    await expect(page.locator('#swing')).toHaveText('Serve', { timeout: 20000 })
+  }
+  await startMatch()
+  const [on1, on2] = await reticleShots()
+  expect(on1.equals(on2)).toBe(false)
+  await page.click('#pause')
+  await page.click('#options')
+  await page.uncheck('#mouseaim')
+  await page.click('#preferences form button')
+  await page.click('#exit')
+  await page.reload()
+  await page.click('#settings')
+  await expect(page.locator('#mouseaim')).not.toBeChecked()
+  await page.click('#preferences form button')
+  await startMatch()
+  const [off1, off2] = await reticleShots()
+  expect(off1.equals(off2)).toBe(true)
+})

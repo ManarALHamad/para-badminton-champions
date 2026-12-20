@@ -197,7 +197,9 @@ export function matchHud(hit: (s: Shot | null) => void) {
       m.feedback ||
         (m.free
           ? matchMedia('(pointer: fine)').matches
-            ? 'Mouse aims · Click light · Right-click heavy'
+            ? input('mouseaim').checked
+              ? 'Mouse aims · Click light · Right-click heavy'
+              : 'Click light · Right-click heavy'
             : 'Hit · light   Smash · heavy'
           : key + ' · Hit'),
     )
