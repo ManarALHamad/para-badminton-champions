@@ -209,7 +209,7 @@ async function boot() {
       }
     } else if (match) {
       match.step(dt, x, z, aid)
-      view.draw(match, visual, dt)
+      view.draw(match, visual, dt, true)
       hud.update(match)
       if (
         match.phase === 'Result' &&
@@ -291,7 +291,7 @@ async function boot() {
     hud.setup(match, null, players)
     el('game').classList.toggle('free', mode === 'training')
     hud.refresh()
-    if (match) view.draw(match, visual, 0)
+    if (match) view.draw(match, visual, 0, true)
     else target()
     resume()
   }

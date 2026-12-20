@@ -229,10 +229,13 @@ export function createView(canvas: HTMLCanvasElement) {
       sizeBuffer()
       dirty = true
     },
-    draw(m: MatchFrame, v: Visuals, dt: number) {
+    // `live` is a local match object that changes in place every tick, so the
+    // same reference can still hold a new picture. Network frames are new objects.
+    draw(m: MatchFrame, v: Visuals, dt: number, live = false) {
       if (
         !dirty &&
         m.free &&
+        !live &&
         m === current &&
         !court.swinging() &&
         m.phase !== 'Result'

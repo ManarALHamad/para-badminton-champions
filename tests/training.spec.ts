@@ -104,3 +104,32 @@ test('the browser shows the Training dialog, plays a rally against Alex and rest
   await page.click('#retry')
   await expect(page.locator('#mode')).toContainText('RALLY 0')
 })
+
+test('the court is redrawn every frame in Training, before and after the serve', async ({
+  page,
+}) => {
+  // A local match changes in place, so the view must not skip frames for it.
+  await page.addInitScript(() => {
+    ;(window as any).__renders = 0
+    const clear = WebGL2RenderingContext.prototype.clear
+    WebGL2RenderingContext.prototype.clear = function (...a) {
+      ;(window as any).__renders++
+      return clear.apply(this, a)
+    }
+  })
+  await page.goto('/')
+  await page.click('#training')
+  await page.click('#start-training')
+  await expect(page.locator('#swing')).toHaveText('Short serve', {
+    timeout: 20000,
+  })
+  const renders = async (ms: number) => {
+    const before = await page.evaluate(() => (window as any).__renders)
+    await page.waitForTimeout(ms)
+    return (await page.evaluate(() => (window as any).__renders)) - before
+  }
+  expect(await renders(1000)).toBeGreaterThan(30)
+  await page.mouse.click(600, 300)
+  await page.waitForTimeout(300)
+  expect(await renders(1000)).toBeGreaterThan(30)
+})
