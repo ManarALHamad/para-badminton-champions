@@ -272,6 +272,37 @@ dialog::backdrop {
   background: #020819b5;
   backdrop-filter: blur(7px);
 }
+#controls {
+  width: min(560px, 94vw);
+  padding: clamp(16px, 4vw, 28px);
+  font-size: 15px;
+  line-height: 1.45;
+}
+#controls h3 {
+  margin: 0;
+  font-size: 17px;
+}
+#controls ul {
+  margin: 6px 0 16px;
+  padding-left: 1.2em;
+}
+#controls li::marker {
+  color: var(--lime);
+}
+.control-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  column-gap: 12px;
+}
+.control-lists ul {
+  list-style: none;
+}
+#controls .control-lists ul {
+  padding-left: 0;
+}
+.control-lists kbd {
+  margin-right: 4px;
+}
 h2 {
   font-size: 36px;
   margin: 0 0 20px 4px;

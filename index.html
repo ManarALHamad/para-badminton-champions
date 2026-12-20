@@ -389,23 +389,46 @@
     </dialog>
     <dialog id="controls" aria-label="Controls" closedby="any">
       <h2>Controls</h2>
-      <p>
-        Use WASD, the arrow keys or the on-screen joystick to move. Hold two
-        directions for diagonal movement.
-      </p>
-      <p>
-        Default keys are Space to serve or hit, 1 Smash, 2 Clear, 3 Drop, 4
-        Drive and 5 Defense. Aim left or right with movement. On serve, hold
-        Back for a shorter serve. Forward risks serving long. Esc or P pauses.
-      </p>
-      <p>
-        Use the left stick or D-pad on a gamepad. A hits, B smashes, X clears, Y
-        drops, LB drives, RB defends and Start pauses.
-      </p>
-      <p>
-        Return the shuttle as it drops near your racket. The ring shows its
-        predicted landing. Red means out. In Training, roll into each ring.
-      </p>
+      <h3>Movement and aim</h3>
+      <ul>
+        <li>Move with <kbd>WASD</kbd>, the arrow keys or the on-screen joystick.</li>
+        <li>On a gamepad, use the left stick or D-pad.</li>
+        <li>Hold two directions to move diagonally.</li>
+        <li>Move left or right to aim your shot.</li>
+      </ul>
+      <div class="control-lists">
+        <section>
+          <h3>Default keys</h3>
+          <ul>
+            <li><kbd>Space</kbd> Serve or hit</li>
+            <li><kbd>1</kbd> Smash</li>
+            <li><kbd>2</kbd> Clear</li>
+            <li><kbd>3</kbd> Drop</li>
+            <li><kbd>4</kbd> Drive</li>
+            <li><kbd>5</kbd> Defense</li>
+            <li><kbd>Esc</kbd> or <kbd>P</kbd> Pause</li>
+          </ul>
+        </section>
+        <section>
+          <h3>Gamepad</h3>
+          <ul>
+            <li><kbd>A</kbd> Serve or hit</li>
+            <li><kbd>B</kbd> Smash</li>
+            <li><kbd>X</kbd> Clear</li>
+            <li><kbd>Y</kbd> Drop</li>
+            <li><kbd>LB</kbd> Drive</li>
+            <li><kbd>RB</kbd> Defense</li>
+            <li><kbd>Start</kbd> Pause</li>
+          </ul>
+        </section>
+      </div>
+      <h3>Serving and timing</h3>
+      <ul>
+        <li>Hold back for a shorter serve. Holding forward can send it out.</li>
+        <li>Hit the shuttle as it drops near your racket.</li>
+        <li>The ring shows where the shuttle is likely to land. A red ring means out.</li>
+        <li>In Training, move into each ring.</li>
+      </ul>
       <form method="dialog"><button class="primary">Got it</button></form>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
