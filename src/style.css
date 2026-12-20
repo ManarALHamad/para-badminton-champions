@@ -66,11 +66,10 @@ main {
   font-weight: bold;
 }
 #loading img {
-  width: 76px;
+  width: min(48vw, 200px);
 }
 header,
 footer,
-.brand,
 .tools,
 button,
 .venue,
@@ -83,7 +82,6 @@ footer,
 label {
   justify-content: space-between;
 }
-.brand,
 h1,
 h2 {
   font-family: Anton, Impact, sans-serif;
@@ -92,13 +90,8 @@ h2 {
   transform: skew(-10deg);
 }
 .brand {
-  font-size: 32px;
-  gap: 9px;
-  letter-spacing: 0.02em;
-}
-.brand img {
-  width: 53px;
-  transform: skew(10deg);
+  width: min(29vw, 14vh, 148px);
+  filter: drop-shadow(0 2px 5px #030a1a);
 }
 .tools {
   gap: 12px;
@@ -509,12 +502,6 @@ p {
     height: clamp(46px, 6.7vh, 68px);
     font-size: clamp(13px, 3.4vw, 18px);
   }
-  .brand {
-    font-size: 26px;
-  }
-  .brand img {
-    width: 43px;
-  }
   footer button,
   .venue {
     font-size: 13px;
@@ -549,10 +536,7 @@ p {
     font-size: 14px;
   }
   .brand {
-    font-size: 24px;
-  }
-  .brand img {
-    width: 40px;
+    width: 12vh;
   }
 }
 
