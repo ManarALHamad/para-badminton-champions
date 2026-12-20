@@ -68,7 +68,7 @@ LAN Free movement is a custom scored mode. Use left click or Hit for a short ser
 4. Move toward the incoming shuttle. The optional ring predicts where it will land. Red means out. Position your athlete slightly behind the interception point and press a shot as the shuttle drops into reach. Hit automatically chooses a clear or drop. Timing closer to contact improves placement and power. The meter shows the last launch speed relative to a full-power stroke.
 5. The rally winner serves next. At the end of a match, review the scores and choose Play again or Main menu.
 
-**Play vs AI → Free play** retains the original movement sandbox. **Training** cycles through six ring positions. These practice modes use the full width of the player's half and a practice swing. The shuttle and scoring are active in singles.
+**Play vs AI → Free play** retains the original movement sandbox. **Training** is an endless rally against Alex on the whole court (choose Easy, Medium or Hard): no lane limits, no resets, a rally counter instead of a match score, and the shuttle flies back to the next server after each point. Left click or Space is a light hit and right click or 1 a heavy hit; on a phone use Swing and Smash. Free play keeps the movement sandbox. The shuttle and scoring are active in singles.
 
 ## Default controls
 

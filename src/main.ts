@@ -84,7 +84,7 @@ icon(
 )
 
 async function boot() {
-  const [{ createView, venues }, { movement, targets }, { Match: Game }] =
+  const [{ createView, venues }, { movement }, { Match: Game }] =
     await Promise.all([
       import('./view'),
       import('./movement'),
@@ -94,8 +94,7 @@ async function boot() {
   const rig = await movement(),
     desk = soundDesk()
   let playing = false,
-    training = false,
-    stage = 0,
+    session: 'match' | 'training' | 'free' | 'lan' = 'free',
     last = 0,
     request = 0,
     venue = 0,
@@ -178,12 +177,9 @@ async function boot() {
     settings()
   }
   function target() {
-    if (training) view.target(targets[stage % targets.length])
     el('mode').textContent = lanSide
       ? `LAN · You are ${lanSide === 'red' ? 'Red' : 'Blue'}`
-      : training
-        ? 'Training · Rings reached ' + stage
-        : 'Free play'
+      : 'Free play'
   }
   function tick(now: number) {
     if (!playing) return
@@ -224,18 +220,7 @@ async function boot() {
         return
       }
     } else {
-      const [tx, tz] = targets[stage % targets.length]
-      const pos = rig.step(
-        dt,
-        x,
-        aid.simple ? 0 : z,
-        aid.simple ? (training ? tz : 4.6) : undefined,
-      )
-      if (training && Math.hypot(pos.x - tx, pos.z - tz) < 0.53) {
-        stage++
-        target()
-        play('point')
-      }
+      const pos = rig.step(dt, x, aid.simple ? 0 : z, aid.simple ? 4.6 : undefined)
       view.update(dt, pos)
       if (lanSide && now - lastPoseSent >= 50) {
         lastPoseSent = now
@@ -268,6 +253,7 @@ async function boot() {
   function start(mode: 'match' | 'training' | 'free' | 'lan') {
     stop()
     dialog('setup').close()
+    dialog('training-setup').close()
     dialog('lan-room').close()
     dialog('results').close()
     if (mode !== 'lan') lanSide = null
@@ -278,8 +264,7 @@ async function boot() {
     el('lan-rematch-status').hidden = true
     ;(el('again') as HTMLButtonElement).disabled = false
     lastPoseSent = 0
-    training = mode === 'training'
-    stage = 0
+    session = mode
     el('restart').hidden = mode === 'lan'
     el('game').hidden = false
     el('home').hidden = true
@@ -287,20 +272,25 @@ async function boot() {
     view.roster(...players)
     rig.reset(false, 0, profile.player.sport)
     match =
-      mode === 'match'
+      mode === 'match' || mode === 'training'
         ? new Game(
             rig,
-            input('difficulty').value as Difficulty,
-            input('format').value === 'quick',
+            (mode === 'training'
+              ? input('training-level').value
+              : input('difficulty').value) as Difficulty,
+            mode === 'training' || input('format').value === 'quick',
             play,
             Math.random,
             false,
-            false,
+            mode === 'training',
             profile.player.sport,
           )
         : null
+    if (mode === 'training') match?.practice()
     view.reset(false, visual.reduced, lanSide, lanMatch || !!match)
     hud.setup(match, null, players)
+    el('game').classList.toggle('free', mode === 'training')
+    hud.refresh()
     if (match) view.draw(match, visual, 0)
     else target()
     resume()
@@ -364,9 +354,11 @@ async function boot() {
   el('next').onclick = () => cycle(1)
   el('prev').onclick = () => cycle(-1)
   el('play').onclick = () => dialog('setup').showModal()
-  el('training').onclick = () => start('training')
+  el('training').onclick = () => dialog('training-setup').showModal()
+  el('start-training').onclick = () => start('training')
   el('free').onclick = () => start('free')
-  el('start').onclick = el('retry').onclick = () => start('match')
+  el('start').onclick = () => start('match')
+  el('retry').onclick = () => start(session === 'training' ? 'training' : 'match')
   el('again').onclick = () => {
     if (!lanMatch) return start('match')
     lan.replay()
@@ -384,7 +376,7 @@ async function boot() {
     home()
   }
   el('restart').onclick = () =>
-    start(match ? 'match' : training ? 'training' : 'free')
+    start(session === 'training' ? 'training' : match ? 'match' : 'free')
   el('exit').onclick = el('menu').onclick = () => {
     lan.disconnect()
     home()
@@ -392,7 +384,8 @@ async function boot() {
   onPress(el('swing'), () => hit(null))
   onPress(el('heavy'), () => hit('Smash'))
   // Free-roam LAN rooms: left click is a light hit, right click a heavy hit.
-  const freeMouse = () => lanMatch && playing && Boolean(networkFrame?.free)
+  const freeMouse = () =>
+    playing && el('game').classList.contains('free') && !el('game').hidden
   window.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'mouse' || !freeMouse()) return
     if (

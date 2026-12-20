@@ -22,8 +22,9 @@ export type MatchFrame = Pick<
   | 'out'
   | 'switched'
   | 'free'
-> & {
-  rig: { chairs: Chair[] }
+> &
+  Partial<Pick<Match, 'training' | 'rally' | 'best'>> & {
+    rig: { chairs: Chair[] }
   score: Pick<
     Match['score'],
     'points' | 'games' | 'history' | 'server' | 'winner' | 'end' | 'quick'

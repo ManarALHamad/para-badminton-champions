@@ -17,8 +17,6 @@ const assist = Object.freeze({
   single: false,
   window: 1,
 })
-// Free rooms give a little more room on swing timing.
-const freeAssist = Object.freeze({ ...assist, window: 1.5 })
 const neutral = { x: 0, z: 0, assist }
 const axis = (value) => Number.isFinite(value) && Math.abs(value) <= 1
 
@@ -190,7 +188,7 @@ function handleGameMessage(room, socket, data, now) {
     match.pressFor(
       side,
       data.shot,
-      room.format === 'free' ? freeAssist : assist,
+      assist,
       data.x,
       data.z,
     )

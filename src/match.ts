@@ -74,6 +74,11 @@ export class Match {
   readonly free: boolean
   readonly sport: Sport
   private returnFrom = { x: 0, y: 0, z: 0 }
+  // Training: free-roam play against the AI with a rally counter, no match end.
+  training = false
+  rally = 0
+  lastRally = 0
+  best = 0
   constructor(
     rig: Rig,
     level: Difficulty,
@@ -94,8 +99,19 @@ export class Match {
     this.effect = effect
     this.prepare()
   }
+  // Turn this into an endless practice game against the AI on the open court.
+  practice() {
+    this.training = true
+    this.score.endless = true
+    if (this.bot) this.bot.wide = true
+  }
+  // Free rooms are more forgiving about swing timing.
+  private scale(window: number) {
+    return this.free ? window * 1.5 : window
+  }
   prepare() {
     const s = this.score.server
+    this.rally = 0
     if (!this.free)
       this.rig.reset(true, s, this.sport, serviceSign(this.score.points[s]))
     this.bot?.recover()
@@ -128,12 +144,18 @@ export class Match {
   }
   award(winner: Side, reason: string) {
     this.switched = this.score.award(winner)
+    this.lastRally = this.rally
+    this.best = Math.max(this.best, this.rally)
     if (this.free) {
       this.returnFrom = { x: this.ball.x, y: this.ball.y, z: this.ball.z }
     }
     const name = this.bot ? (winner ? 'Alex' : 'You') : winner ? 'Red' : 'Blue'
     this.message =
-      name + ' +1 · ' + reason + (this.switched ? ' · Change ends' : '')
+      name +
+      ' +1 · ' +
+      reason +
+      (this.training ? ' · ' + this.rally + ' shots' : '') +
+      (this.switched ? ' · Change ends' : '')
     this.time = 0
     this.phase = this.score.winner === null ? 'Point' : 'Result'
     this.effect(this.phase === 'Result' && winner === 0 ? 'victory' : 'point')
@@ -160,6 +182,7 @@ export class Match {
                 noise() * error +
                 (shot === 'Serve' ? clamp(depthAim) * 1.12 : 0)),
           }
+    if (this.free && side === 1 && this.bot && shot !== 'Serve') target.x *= 1.6
     if (full(this.sport) && !this.free) {
       if (shot === 'Serve')
         target.x =
@@ -208,6 +231,7 @@ export class Match {
     this.contactPoint.y = b.y
     this.contactPoint.z = b.z
     this.lastShot = shot
+    this.rally++
     this.strokesPlayed++
     this.flight = 0
     this.pending = null
@@ -271,10 +295,11 @@ export class Match {
     this.cooldown = 0.22
     // Free rooms buffer an early press: the swing fires when the shuttle arrives
     // and counts as a Good hit, so network lag and eager taps are never wasted.
-    const early = this.free && this.pressDelta < -0.29 * assist.window
+    const window = this.scale(assist.window)
+    const early = this.free && this.pressDelta < -0.29 * window
     const wait = this.pressDelta
     if (early) this.pressDelta = -0.1
-    else if (this.pressDelta < -0.29 * assist.window) {
+    else if (this.pressDelta < -0.29 * window) {
       this.feedback = 'Early'
       this.effect('miss')
       return
@@ -287,7 +312,7 @@ export class Match {
           : 'Clear'
         : shot
     this.swingX = x
-    this.swingWindow = assist.window
+    this.swingWindow = window
     this.delay = Math.max(0, -wait - 0.035)
   }
   // Light hit: clear, or a drop when the rival is deep. Heavy hit: smash from a
@@ -335,6 +360,13 @@ export class Match {
       // Chairs stay under player control between rallies.
       this.driveHuman(0, x, z, assist)
       if (guest) this.driveHuman(1, guest.x, guest.z, guest.assist)
+      else if (this.bot)
+        // The AI settles back toward its recovery spot between rallies.
+        this.rig.drive(
+          1,
+          clamp((this.bot.goal.x - this.rig.chairs[1].x) * 3),
+          clamp((this.bot.goal.z - this.rig.chairs[1].z) * 3),
+        )
       else this.rig.drive(1, 0, 0, false)
       this.rig.integrate()
       // Until the serve, the server holds the shuttle at the racket.
@@ -455,7 +487,7 @@ export class Match {
         if (contact(b, p, this.receiver, this.sport)) {
           this.feedback = timing(
             this.pressDelta,
-            ai ? assist.window : this.swingWindow,
+            ai ? this.scale(assist.window) : this.swingWindow,
           )
           const q =
             this.feedback === 'Perfect'

@@ -320,6 +320,7 @@ test('backdrop closes only the top dialog and dismissing pause resumes play', as
   await page.mouse.click(5, 5)
   await expect(page.getByRole('dialog', { name: 'Controls' })).toBeHidden()
   await page.getByRole('button', { name: 'Training' }).click()
+  await page.getByRole('button', { name: 'Start training' }).click()
   await page.getByRole('button', { name: 'Pause' }).click()
   const paused = page.locator('#paused')
   await paused.getByRole('button', { name: 'Settings' }).click()

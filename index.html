@@ -184,6 +184,23 @@
       <p id="lan-status" role="status"></p>
       <button id="lan-back">Back</button>
     </dialog>
+    <dialog id="training-setup" aria-label="Training" closedby="any">
+      <h2>Training</h2>
+      <label
+        >Alex's level<select id="training-level">
+          <option selected>Easy</option>
+          <option>Medium</option>
+          <option>Hard</option>
+        </select></label
+      >
+      <p>
+        Rally against Alex on the whole court. No score limit and no resets:
+        left click or Space is a light hit, right click or 1 a heavy hit. The
+        shuttle comes back to the next server after each point.
+      </p>
+      <button id="start-training" class="primary">Start training</button>
+      <form method="dialog"><button>Back</button></form>
+    </dialog>
     <dialog id="setup" aria-label="Play" closedby="any">
       <h2>Singles</h2>
       <button id="edit-player"></button>

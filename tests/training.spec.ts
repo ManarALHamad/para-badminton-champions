@@ -1,0 +1,106 @@
+import { expect, test } from '@playwright/test'
+import { dt } from '../src/flight'
+import { Match } from '../src/match'
+import { movement } from '../src/movement'
+import { preview, type PreviewServer } from 'vite'
+
+let server: PreviewServer
+test.beforeAll(async () => {
+  server = await preview({
+    preview: { host: '127.0.0.1', port: 4190, strictPort: true },
+  })
+})
+test.afterAll(async () => {
+  await server?.close()
+})
+
+const aid = { automatic: false, simple: false, single: false, window: 1 }
+
+async function training(level: 'Easy' | 'Medium' | 'Hard' = 'Medium') {
+  const rig = await movement()
+  const m = new Match(rig, level, true, () => {}, () => 0.5, false, true)
+  m.practice()
+  return { rig, m }
+}
+
+test('training is an endless free-roam game against the AI with a rally counter', async () => {
+  const { rig, m } = await training('Easy')
+  try {
+    expect(m.free).toBe(true)
+    expect(m.bot).not.toBeNull()
+    m.step(3.1, 0, 0, aid)
+    expect(m.phase).toBe('Ready')
+    // The player is the server, so the first shuttle is theirs.
+    expect(m.score.server).toBe(0)
+    // Roaming is not restricted: roll wide and almost to the net; nothing resets.
+    m.step(2.5, 1, -0.6, aid)
+    expect(Math.abs(rig.chairs[0].x)).toBeGreaterThan(1.9)
+    const before = { ...rig.chairs[0] }
+    m.press(null, aid, 0)
+    expect(m.strokesPlayed).toBe(1)
+    expect(m.rally).toBe(1)
+    // Play on until a point; the player's chair is never moved by the game.
+    for (let i = 0; i < 2000 && m.phase !== 'Point'; i++) m.step(dt, 0, 0, aid)
+    expect(m.phase).toBe('Point')
+    expect(m.message).toContain('shots')
+    expect(m.best).toBeGreaterThanOrEqual(1)
+    expect(rig.chairs[0].x).toBeCloseTo(before.x, 1)
+    expect(rig.chairs[0].z).toBeCloseTo(before.z, 1)
+  } finally {
+    rig.dispose()
+  }
+})
+
+test('the AI returns the shuttle across the whole court and points never end the game', async () => {
+  const { rig, m } = await training('Medium')
+  try {
+    m.step(3.1, 0, 0, aid)
+    let aiHits = 0,
+      points = 0
+    for (let i = 0; i < 60000 && points < 6; i++) {
+      if (m.phase === 'Ready' && m.score.server === 0) m.press(null, aid, 0)
+      // Return every shuttle while it is in reach by pressing near contact.
+      if (m.phase === 'Rally' && m.receiver === 0 && m.forecast && !m.pending) {
+        const left = m.forecast.intercept.time - m.flight
+        if (left < 0.25 && left > 0) m.press(null, aid, 0)
+      }
+      const phase = m.phase,
+        strokes = m.strokesPlayed
+      m.step(dt, 0, 0, aid)
+      if (m.strokesPlayed > strokes && m.hitBy === 1) aiHits++
+      if (phase !== 'Point' && m.phase === 'Point') points++
+    }
+    expect(aiHits).toBeGreaterThan(0)
+    expect(points).toBeGreaterThanOrEqual(6)
+    expect(m.phase).not.toBe('Result')
+    expect(m.score.winner).toBeNull()
+    expect(Math.max(...m.score.points)).toBeGreaterThanOrEqual(1)
+  } finally {
+    rig.dispose()
+  }
+})
+
+test('the browser shows the Training dialog, plays a rally against Alex and restarts', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.click('#training')
+  await expect(page.locator('#training-setup')).toBeVisible()
+  await page.selectOption('#training-level', 'Easy')
+  await page.click('#start-training')
+  await expect(page.locator('#mode')).toContainText('TRAINING')
+  await expect(page.locator('#game')).toHaveClass(/free/)
+  await expect(page.locator('#shots')).toBeHidden()
+  await expect(page.locator('#swing')).toHaveText('Short serve', {
+    timeout: 20000,
+  })
+  await page.mouse.click(600, 300, { button: 'right' })
+  await expect(page.locator('#swing')).toHaveText('Hit')
+  // Alex answers: the call shows our heavy serve first, then the rally or a point.
+  await expect(page.locator('#point0, #point1').first()).toBeVisible()
+  await expect(page.locator('#call')).toHaveText(/\+1|Hit now|Out|Smash|Clear|Drop|Drive|Defense|Serve/, {
+    timeout: 15000,
+  })
+  await page.click('#retry')
+  await expect(page.locator('#mode')).toContainText('RALLY 0')
+})
