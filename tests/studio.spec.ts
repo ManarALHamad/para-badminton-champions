@@ -126,8 +126,9 @@ test('custom LAN athletes, incompatible class correction, scoring and rematch', 
       await expect(p.locator('#mode')).toContainText('ITA')
     }
     for (let i = 0; i < 5; i++) {
-      await expect(host.locator('#swing')).toHaveText('Serve', {
-        timeout: 12000,
+      // Scored LAN rooms use the open court: the serve button reads Short serve.
+      await expect(host.locator('#swing')).toHaveText('Short serve', {
+        timeout: 15000,
       })
       await host.click('#swing')
       await expect(host.locator('#point0')).toHaveText(String(i + 1), {

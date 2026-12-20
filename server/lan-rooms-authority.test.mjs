@@ -135,12 +135,18 @@ test('standard rooms reject peer poses and simulated state, and expire movement 
   expect(guest.frame().time).toBeCloseTo(2.25, 1)
   await vi.advanceTimersByTimeAsync(1100)
   expect(guest.frame().score.quick).toBe(false)
+  // Best of 3 is played on the open court like every scored room.
+  expect(guest.frame().free).toBe(true)
   expect(guest.frame().phase).toBe('Ready')
   guest.send({ type: 'hit', shot: 'Serve', x: 0, z: 0, side: 0 })
   host.send({ type: 'hit', shot: '__proto__', x: 0, z: 0 })
   await vi.advanceTimersByTimeAsync(150)
   expect(guest.frame().phase).toBe('Ready')
+  // Rooms have two hits (light, heavy); the six-shot names are not accepted.
   host.send({ type: 'hit', shot: 'Serve', x: 1, z: 0 })
+  await vi.advanceTimersByTimeAsync(150)
+  expect(guest.frame().phase).toBe('Ready')
+  host.send({ type: 'hit', shot: null, x: 1, z: 0 })
   await vi.advanceTimersByTimeAsync(34)
   expect(guest.frame().phase).toBe('Rally')
   guest.send({ type: 'pose', x: 50, z: 50, swing: true })
@@ -298,9 +304,15 @@ test('a quick match result persists until each side votes for a rematch', async 
   for (let points = 1; points <= 5; points++) {
     expect(host.frame().phase).toBe('Ready')
     host.send({ type: 'hit', shot: null, x: 1, z: 0 })
-    await vi.advanceTimersByTimeAsync(4400)
+    // Nobody returns: the point is scored, then the shuttle flies back to the server.
+    for (let i = 0; i < 60 && host.frame().score.points[0] < points; i++)
+      await vi.advanceTimersByTimeAsync(100)
     expect(host.frame().score.points).toEqual([points, 0])
+    for (let i = 0; i < 60 && host.frame().phase === 'Point'; i++)
+      await vi.advanceTimersByTimeAsync(100)
   }
+  for (let i = 0; i < 60 && host.frame().phase === 'Rally'; i++)
+    await vi.advanceTimersByTimeAsync(100)
   expect(guest.frame()).toMatchObject({ phase: 'Result', score: { winner: 0 } })
   guest.send({ type: 'rematch' })
   guest.send({ type: 'rematch' })

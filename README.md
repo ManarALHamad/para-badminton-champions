@@ -42,12 +42,12 @@ References include the [BWF Laws of Badminton](https://system.bwfbadminton.com/d
 ## LAN Multiplayer menu
 
 - **Play vs AI** is on the main menu and opens the singles setup. It does not create a room or require another device. Choose a difficulty and format, then start the match.
-- Choose **Quick match** (first to 5), **Standard** (best of three), or **Free movement** before choosing **Host Room**. Share the six-character code, then have the other player use **Join Room**. Blue is the host slot and Red is the guest slot. Players keep their chosen jersey colors. Quick and Standard share serves, rallies, faults and scoring at 0.75×. Both players must choose Play again for a rematch. Free movement uses the full court width for movement, light and heavy hits, and first-to-five scoring. Athletes keep their positions between rallies.
+- Choose **Quick match** (first to 5) or **Standard** (best of three) before choosing **Host Room**. Share the six-character code, then have the other player use **Join Room**. Blue is the host slot and Red is the guest slot. Players keep their chosen jersey colors. Both rooms are free-roam: the whole court is open, nothing resets between points, and the shuttle flies back to the next server. Light hit (left click or Hit) and heavy hit (right click or Smash) replace the shot buttons, and the mouse can aim. Serves, rallies and scoring are shared at 0.75×. Both players must choose Play again for a rematch.
 - To try across two devices, follow **LAN setup requirements** below. On the same computer, two browser tabs on `localhost` also work.
 
 The server accepts matching classes only, a game policy to keep both athletes on identical rules. If a guest selects another class, the lobby identifies the host class and the guest can edit and retry. The server validates both profiles and sends only name, class, country and appearance options. Local IDs and accessibility settings stay on the device. When a guest disconnects, the host can invite a replacement using the same code. A new guest starts a new game. Leaving as host closes the room.
 
-LAN Free movement is a custom scored mode. Use left click or Hit for a short serve or light return, and right click or Smash for a deep serve or heavy return. An early press queues the stroke and assists positioning. The shuttle returns to the next server. Solo Free play is a separate unscored movement sandbox. The older scoreless LAN pose relay remains available only for legacy clients.
+In LAN rooms use left click or Hit for a short serve or light return, and right click or Smash for a deep serve or heavy return. An early press queues the stroke and assists positioning. The shuttle returns to the next server. Solo Free play is a separate unscored movement sandbox. The older scoreless LAN pose relay remains available only for legacy clients.
 
 ### LAN setup requirements
 

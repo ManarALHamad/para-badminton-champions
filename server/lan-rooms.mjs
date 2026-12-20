@@ -2,7 +2,6 @@ import { parsePlayer, defaultPlayer, opponent } from '../src/profile.ts'
 import { randomBytes } from 'node:crypto'
 import { isIPv4, isIPv6 } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
-import { shots } from '../src/flight.ts'
 import { Match } from '../src/match.ts'
 import { movement } from '../src/movement.ts'
 
@@ -123,11 +122,13 @@ async function startGame(room, ready = false) {
     const match = new Match(
       rig,
       'Medium',
+      // 'free' is the older name of the Quick room.
       room.format === 'quick' || room.format === 'free',
       () => {},
       Math.random,
       true,
-      room.format === 'free',
+      // Every scored room plays on the open court with no resets.
+      true,
       room.player.sport,
     )
     game.match = match
@@ -177,11 +178,8 @@ function handleGameMessage(room, socket, data, now) {
     game.inputs[side] = { x: data.x, z: data.z, assist, until: now + inputTtl }
   } else if (
     data.type === 'hit' &&
-    // Free rooms have two hits: light (null) and heavy (Smash).
-    (data.shot === null ||
-      (room.format === 'free'
-        ? data.shot === 'Smash'
-        : shots.includes(data.shot)))
+    // Two hits in every room: light (null) and heavy (Smash).
+    (data.shot === null || data.shot === 'Smash')
   ) {
     if (now - game.lastHit[side] < hitInterval) return
     game.lastHit[side] = now

@@ -165,12 +165,17 @@ test('two browsers share a serve, shuttle and score in a LAN match', async ({
     await guest.getByRole('button', { name: 'Join Room' }).click()
     await expect(host.locator('#mode')).toContainText('Blue (You)')
     await expect(guest.locator('#mode')).toContainText('Red (You)')
-    await expect(host.locator('#swing')).toHaveText('Serve', { timeout: 12000 })
+    await expect(host.locator('#swing')).toHaveText('Short serve', {
+      timeout: 12000,
+    })
     await expect(guest.locator('#call')).toHaveText('Blue serves')
+    // Scored rooms use the open court: no shot grid, two hits, no lane.
+    await expect(host.locator('#game')).toHaveClass(/free/)
+    await expect(host.locator('#shots')).toBeHidden()
     await host.bringToFront()
     await host.keyboard.press('Space')
     await expect(host.locator('#swing')).toHaveText('Hit')
-    await expect(guest.locator('#call')).toHaveText('Serve')
+    await expect(guest.locator('#call')).toHaveText(/Serve|Hit now|Clear|Drop/)
     await expect(host.locator('#point0')).toHaveText('1', { timeout: 15000 })
     await expect(guest.locator('#point1')).toHaveText('1')
     await expect(host.locator('#call')).toContainText('Blue +1')
@@ -188,7 +193,7 @@ test('free practice rooms show the circles, move players live and can rejoin aft
   const guest = await browser.newPage({ reducedMotion: 'reduce' })
   try {
     await enter(host)
-    await host.getByLabel('Room mode').selectOption('free')
+    await host.getByLabel('Room mode').selectOption('standard')
     await host.getByRole('button', { name: 'Host Room' }).click()
     await expect(host.locator('#lan-code')).toHaveText(/^[A-F0-9]{6}$/)
     const code = (await host.locator('#lan-code').textContent())!
