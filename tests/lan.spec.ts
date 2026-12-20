@@ -339,3 +339,36 @@ test('backdrop closes only the top dialog and dismissing pause resumes play', as
   await page.keyboard.press('p')
   await expect(paused).toBeVisible()
 })
+
+test('the lobby offers Free movement (no limit), Quick and Standard, and Free movement never ends', async ({
+  browser,
+}) => {
+  const host = await browser.newPage()
+  const guest = await browser.newPage()
+  try {
+    await enter(host)
+    const options = await host
+      .locator('#lan-format option')
+      .allTextContents()
+    expect(options).toEqual([
+      'Free movement · No limit',
+      'Quick match · First to 5',
+      'Standard · Best of 3',
+    ])
+    await expect(host.locator('#lan-format')).toHaveValue('free')
+    await host.getByRole('button', { name: 'Host Room' }).click()
+    await expect(host.locator('#lan-code')).toHaveText(/^[A-F0-9]{6}$/)
+    await enter(guest)
+    await guest
+      .getByLabel('Room code')
+      .fill((await host.locator('#lan-code').textContent())!)
+    await guest.getByRole('button', { name: 'Join Room' }).click()
+    await expect(host.locator('#round')).toContainText('NO LIMIT', {
+      timeout: 15000,
+    })
+    await expect(guest.locator('#round')).toContainText('NO LIMIT')
+  } finally {
+    await host.close()
+    await guest.close()
+  }
+})

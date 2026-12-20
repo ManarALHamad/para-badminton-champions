@@ -330,6 +330,34 @@ test('a quick match result persists until each side votes for a rematch', async 
   expect(host.frame()).toEqual(guest.frame())
 })
 
+test('a Free movement room has no scoring limit while Quick and Standard end at their goal', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  start()
+  const { host, guest } = await pair('free')
+  await vi.waitFor(() => expect(guest.frame()?.phase).toBe('Countdown'))
+  expect(host.frame().score).toMatchObject({ endless: true })
+  await vi.advanceTimersByTimeAsync(4100)
+  // Seven unreturned serves: past the first-to-5 goal, the game keeps going.
+  for (let points = 1; points <= 7; points++) {
+    host.send({ type: 'hit', shot: null, x: 1, z: 0 })
+    for (let i = 0; i < 60 && host.frame().score.points[0] < points; i++)
+      await vi.advanceTimersByTimeAsync(100)
+    expect(host.frame().score.points).toEqual([points, 0])
+    expect(host.frame().score.winner).toBeNull()
+    for (let i = 0; i < 60 && host.frame().phase === 'Point'; i++)
+      await vi.advanceTimersByTimeAsync(100)
+    expect(host.frame().phase).toBe('Ready')
+  }
+  expect(host.frame()).toEqual(guest.frame())
+})
+
+test('quick rooms are not endless', async () => {
+  start()
+  const { host } = await pair('quick')
+  await vi.waitFor(() => expect(host.frame()).toBeDefined())
+  expect(host.frame().score.endless).toBe(false)
+})
+
 test('closes a client that exceeds the room message rate', async () => {
   start()
   const peer = connect()

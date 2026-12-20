@@ -154,7 +154,9 @@ export function matchHud(hit: (s: Shot | null) => void) {
         ' \u00b7 ' +
         (m.training
           ? 'TRAINING  /  RALLY ' + (m.rally ?? 0) + '  /  BEST ' + (m.best ?? 0)
-          : s.quick
+          : s.endless
+            ? 'FREE MOVEMENT  /  NO LIMIT'
+            : s.quick
             ? 'QUICK  /  FIRST TO 5'
             : 'GAME ' + Math.min(s.history.length + 1, 3) + '  /  BEST OF 3'),
     )

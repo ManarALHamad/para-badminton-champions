@@ -68,6 +68,7 @@ function sendFrame(room, match) {
         winner: score.winner,
         end: score.end,
         quick: score.quick,
+        endless: score.endless,
       },
       phase,
       time,
@@ -131,6 +132,8 @@ async function startGame(room, ready = false) {
       true,
       room.player.sport,
     )
+    // Free movement has no scoring limit: points keep counting and nothing ends the game.
+    if (room.format === 'free') match.score.endless = true
     game.match = match
     if (ready) sendReady(room)
     sendFrame(room, match)
