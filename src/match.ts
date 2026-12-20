@@ -19,6 +19,8 @@ import {
   other,
   Score,
   sign,
+  courtFor,
+  type Position,
   type Side,
 } from './rules.ts'
 
@@ -63,6 +65,8 @@ export class Match {
   pressDelta = 0
   private swingX = 0
   private swingWindow = 1
+  // Where the player pointed the shot, in the same court coordinates as the ball.
+  private swingAim: Position | null = null
   delay = 0
   cooldown = 0
   out = false
@@ -74,6 +78,11 @@ export class Match {
   readonly free: boolean
   readonly sport: Sport
   private returnFrom = { x: 0, y: 0, z: 0 }
+  // Training: free-roam play against the AI with a rally counter, no match end.
+  training = false
+  rally = 0
+  lastRally = 0
+  best = 0
   constructor(
     rig: Rig,
     level: Difficulty,
@@ -94,8 +103,19 @@ export class Match {
     this.effect = effect
     this.prepare()
   }
+  // Turn this into an endless practice game against the AI on the open court.
+  practice() {
+    this.training = true
+    this.score.endless = true
+    if (this.bot) this.bot.wide = true
+  }
+  // Free rooms are more forgiving about swing timing.
+  private scale(window: number) {
+    return this.free ? window * 1.5 : window
+  }
   prepare() {
     const s = this.score.server
+    this.rally = 0
     if (!this.free)
       this.rig.reset(true, s, this.sport, serviceSign(this.score.points[s]))
     this.bot?.recover()
@@ -128,17 +148,30 @@ export class Match {
   }
   award(winner: Side, reason: string) {
     this.switched = this.score.award(winner)
+    this.lastRally = this.rally
+    this.best = Math.max(this.best, this.rally)
     if (this.free) {
       this.returnFrom = { x: this.ball.x, y: this.ball.y, z: this.ball.z }
     }
     const name = this.bot ? (winner ? 'Alex' : 'You') : winner ? 'Red' : 'Blue'
     this.message =
-      name + ' +1 · ' + reason + (this.switched ? ' · Change ends' : '')
+      name +
+      ' +1 · ' +
+      reason +
+      (this.training ? ' · ' + this.rally + ' shots' : '') +
+      (this.switched ? ' · Change ends' : '')
     this.time = 0
     this.phase = this.score.winner === null ? 'Point' : 'Result'
     this.effect(this.phase === 'Result' && winner === 0 ? 'victory' : 'point')
   }
-  strike(side: Side, shot: Shot, x: number, quality: number, depthAim = 0) {
+  strike(
+    side: Side,
+    shot: Shot,
+    x: number,
+    quality: number,
+    depthAim = 0,
+    point: Position | null = null,
+  ) {
     const b = this.ball,
       [player, rival] = this.rig.chairs,
       s = sign(side),
@@ -160,6 +193,12 @@ export class Match {
                 noise() * error +
                 (shot === 'Serve' ? clamp(depthAim) * 1.12 : 0)),
           }
+    if (this.free && side === 1 && this.bot && shot !== 'Serve') target.x *= 1.6
+    if (this.free && !point && !(side === 1 && this.bot) && shot !== 'Serve') {
+      // Stick or key aim: forward shortens the shot, back lengthens it.
+      const depth = clamp(strokes[shot].depth + depthAim * 1.6, 1.5, 6.3)
+      target.z = -s * (depth + noise() * error * 0.4)
+    }
     if (full(this.sport) && !this.free) {
       if (shot === 'Serve')
         target.x =
@@ -173,6 +212,21 @@ export class Match {
       else target.x *= 1.52
     }
     if (!seated(this.sport) && shot === 'Drop') target.z -= s * 0.85
+    // Pointed shot: land near the aimed spot (poor timing spreads it). Serves in
+    // matches keep their legal diagonal.
+    if (point && !(side === 1 && this.bot) && (this.free || shot !== 'Serve')) {
+      const court = courtFor(this.sport, this.free)
+      const reach = error * 0.6,
+        half = this.free ? 2.5 : court.half - 0.08
+      target.x = clamp(point.x + noise() * reach, -half, half)
+      target.z =
+        -s *
+        clamp(
+          Math.abs(point.z) + noise() * reach,
+          Math.max(0.9, court.short + 0.07),
+          shot === 'Serve' ? 5.8 : this.free ? 6.3 : court.long - 0.1,
+        )
+    }
     let speed = launch(b, shot, target, quality)
     let f = predict(b, this.sport)
     // Lower contacts need more lift. A well timed stroke can still skim the tape.
@@ -208,6 +262,7 @@ export class Match {
     this.contactPoint.y = b.y
     this.contactPoint.z = b.z
     this.lastShot = shot
+    this.rally++
     this.strokesPlayed++
     this.flight = 0
     this.pending = null
@@ -236,8 +291,14 @@ export class Match {
     }
     this.effect(shot)
   }
-  press(shot: Shot | null, assist: Assistance, x: number, depthAim = 0) {
-    this.pressFor(0, shot, assist, x, depthAim)
+  press(
+    shot: Shot | null,
+    assist: Assistance,
+    x: number,
+    depthAim = 0,
+    aim: Position | null = null,
+  ) {
+    this.pressFor(0, shot, assist, x, depthAim, aim)
   }
   pressFor(
     side: Side,
@@ -245,6 +306,7 @@ export class Match {
     assist: Assistance,
     x: number,
     depthAim = 0,
+    aim: Position | null = null,
   ) {
     if (side === 1 && this.bot) return
     if (this.phase === 'Ready' && this.score.server === side) {
@@ -256,6 +318,7 @@ export class Match {
         x,
         1,
         this.free ? (shot === 'Smash' ? -0.7 : 0.6) : depthAim,
+        aim,
       )
       return
     }
@@ -271,32 +334,36 @@ export class Match {
     this.cooldown = 0.22
     // Free rooms buffer an early press: the swing fires when the shuttle arrives
     // and counts as a Good hit, so network lag and eager taps are never wasted.
-    const early = this.free && this.pressDelta < -0.29 * assist.window
+    const window = this.scale(assist.window)
+    const early = this.free && this.pressDelta < -0.29 * window
     const wait = this.pressDelta
     if (early) this.pressDelta = -0.1
-    else if (this.pressDelta < -0.29 * assist.window) {
+    else if (this.pressDelta < -0.29 * window) {
       this.feedback = 'Early'
       this.effect('miss')
       return
     }
     this.pending = this.free
-      ? this.pick(side, shot)
+      ? this.pick(side, shot, aim)
       : assist.single || !shot || shot === 'Serve'
         ? Math.abs(this.rig.chairs[other(side)].z) > 4.75
           ? 'Drop'
           : 'Clear'
         : shot
     this.swingX = x
-    this.swingWindow = assist.window
+    this.swingAim = aim
+    this.swingWindow = window
     this.delay = Math.max(0, -wait - 0.035)
   }
   // Light hit: clear, or a drop when the rival is deep. Heavy hit: smash from a
   // high contact, otherwise a flat drive.
-  private pick(side: Side, shot: Shot | null): Shot {
+  private pick(side: Side, shot: Shot | null, aim: Position | null): Shot {
     if (shot === 'Smash')
       return this.forecast && this.forecast.intercept.y >= 1.1
         ? 'Smash'
         : 'Drive'
+    // Pointed light shot: short spots become drops, deep spots clears.
+    if (aim) return Math.abs(aim.z) < 3.2 ? 'Drop' : 'Clear'
     return Math.abs(this.rig.chairs[other(side)].z) > 4.75 ? 'Drop' : 'Clear'
   }
   // Each input is local to its player: positive X is right, negative Z is forward.
@@ -335,6 +402,13 @@ export class Match {
       // Chairs stay under player control between rallies.
       this.driveHuman(0, x, z, assist)
       if (guest) this.driveHuman(1, guest.x, guest.z, guest.assist)
+      else if (this.bot)
+        // The AI settles back toward its recovery spot between rallies.
+        this.rig.drive(
+          1,
+          clamp((this.bot.goal.x - this.rig.chairs[1].x) * 3),
+          clamp((this.bot.goal.z - this.rig.chairs[1].z) * 3),
+        )
       else this.rig.drive(1, 0, 0, false)
       this.rig.integrate()
       // Until the serve, the server holds the shuttle at the racket.
@@ -455,7 +529,7 @@ export class Match {
         if (contact(b, p, this.receiver, this.sport)) {
           this.feedback = timing(
             this.pressDelta,
-            ai ? assist.window : this.swingWindow,
+            ai ? this.scale(assist.window) : this.swingWindow,
           )
           const q =
             this.feedback === 'Perfect'
@@ -463,7 +537,14 @@ export class Match {
               : this.feedback === 'Good'
                 ? 0.85
                 : 0.55
-          this.strike(this.receiver, this.pending, ai ? x : this.swingX, q)
+          this.strike(
+            this.receiver,
+            this.pending,
+            ai ? x : this.swingX,
+            q,
+            0,
+            this.swingAim,
+          )
           return
         }
         if (this.flight > f.intercept.time + 0.21 || this.delay < -0.18) {

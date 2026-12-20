@@ -113,6 +113,8 @@ export class Score {
   winner: Side | null = null
   end = 1
   quick: boolean
+  // Practice games keep counting points and never end.
+  endless = false
   constructor(quick = false) {
     this.quick = quick
   }
@@ -121,6 +123,7 @@ export class Score {
     this.server = p
     const n = ++this.points[p]
     const previous = this.end
+    if (this.endless) return false
     if (
       this.quick
         ? n >= 5

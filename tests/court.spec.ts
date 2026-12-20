@@ -12,7 +12,7 @@ test.afterAll(async () => {
 })
 
 for (const touch of [false, true]) {
-  test(touch ? 'Touch training' : 'Keyboard training', async ({ browser }) => {
+  test(touch ? 'Touch controls' : 'Keyboard controls', async ({ browser }) => {
     const page = await browser.newPage({
       hasTouch: touch,
       viewport: touch
@@ -33,8 +33,10 @@ for (const touch of [false, true]) {
     await expect(page.locator('#simple')).toBeChecked()
     await expect(page.locator('#speed')).toHaveValue('.75')
     await page.click('#training')
+    await expect(page.locator('#training-level')).toHaveValue('Easy')
+    await page.click('#start-training')
     const ring = page.locator('#mode')
-    await expect(ring).toContainText('reached 0')
+    await expect(ring).toContainText('TRAINING')
     if (touch) {
       const session = await page.context().newCDPSession(page)
       const bounds = await page.locator('#pad').boundingBox()
@@ -43,7 +45,7 @@ for (const touch of [false, true]) {
         type: 'touchStart',
         touchPoints: [{ x: bounds.x + bounds.width - 8, y: bounds.y + bounds.height / 2 }],
       })
-      await expect(ring).toContainText('reached 1', { timeout: 12000 })
+      await page.waitForTimeout(600)
       await session.send('Input.dispatchTouchEvent', {
         type: 'touchEnd',
         touchPoints: [],
@@ -52,14 +54,14 @@ for (const touch of [false, true]) {
       await page.tap('#pause')
     } else {
       await page.keyboard.down('d')
-      await expect(ring).toContainText('reached 1', { timeout: 12000 })
+      await page.waitForTimeout(600)
       await page.keyboard.up('d')
       await page.keyboard.press('Space')
       await page.keyboard.press('Escape')
     }
     await expect(page.locator('#paused')).toBeVisible()
     await page.click('#restart')
-    await expect(ring).toContainText('reached 0')
+    await expect(ring).toContainText('RALLY 0')
     await page.click('#pause')
     await page.click('#resume')
     await page.click('#pause')

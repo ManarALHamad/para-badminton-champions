@@ -14,8 +14,13 @@ const tuning = {
   },
   Hard: { reaction: 0.16, error: 0.13, aim: 0.3, read: 0.91, judgment: 0.068 },
 }
-export function approach(target: Position, s: Side, sport: Sport = 'WH1') {
-  const w = full(sport) ? 2.26 : 1.04
+export function approach(
+  target: Position,
+  s: Side,
+  sport: Sport = 'WH1',
+  wide = false,
+) {
+  const w = wide ? 2.5 : full(sport) ? 2.26 : 1.04
   return {
     x: clamp(target.x - 0.12 * sign(s), -w, w),
     z:
@@ -32,6 +37,8 @@ export class Opponent {
   level: (typeof tuning)[Difficulty]
   random: () => number
   sport: Sport
+  // Free-roam practice: the AI covers the whole court width.
+  wide = false
   constructor(level: Difficulty, random: () => number, sport: Sport = 'WH1') {
     this.sport = sport
     this.level = tuning[level]
@@ -52,7 +59,7 @@ export class Opponent {
     )
       ? 'Leave'
       : 'Read'
-    this.goal = approach(f.intercept, 1, this.sport)
+    this.goal = approach(f.intercept, 1, this.sport, this.wide)
     this.goal.x += noise() * p.error
     this.goal.z += noise() * p.error
   }

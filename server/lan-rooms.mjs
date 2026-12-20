@@ -2,7 +2,6 @@ import { parsePlayer, defaultPlayer, opponent } from '../src/profile.ts'
 import { randomBytes } from 'node:crypto'
 import { isIPv4, isIPv6 } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
-import { shots } from '../src/flight.ts'
 import { Match } from '../src/match.ts'
 import { movement } from '../src/movement.ts'
 
@@ -17,8 +16,6 @@ const assist = Object.freeze({
   single: false,
   window: 1,
 })
-// Free rooms give a little more room on swing timing.
-const freeAssist = Object.freeze({ ...assist, window: 1.5 })
 const neutral = { x: 0, z: 0, assist }
 const axis = (value) => Number.isFinite(value) && Math.abs(value) <= 1
 
@@ -71,6 +68,7 @@ function sendFrame(room, match) {
         winner: score.winner,
         end: score.end,
         quick: score.quick,
+        endless: score.endless,
       },
       phase,
       time,
@@ -125,13 +123,17 @@ async function startGame(room, ready = false) {
     const match = new Match(
       rig,
       'Medium',
+      // 'free' is the older name of the Quick room.
       room.format === 'quick' || room.format === 'free',
       () => {},
       Math.random,
       true,
-      room.format === 'free',
+      // Every scored room plays on the open court with no resets.
+      true,
       room.player.sport,
     )
+    // Free movement has no scoring limit: points keep counting and nothing ends the game.
+    if (room.format === 'free') match.score.endless = true
     game.match = match
     if (ready) sendReady(room)
     sendFrame(room, match)
@@ -179,21 +181,26 @@ function handleGameMessage(room, socket, data, now) {
     game.inputs[side] = { x: data.x, z: data.z, assist, until: now + inputTtl }
   } else if (
     data.type === 'hit' &&
-    // Free rooms have two hits: light (null) and heavy (Smash).
-    (data.shot === null ||
-      (room.format === 'free'
-        ? data.shot === 'Smash'
-        : shots.includes(data.shot)))
+    // Two hits in every room: light (null) and heavy (Smash).
+    (data.shot === null || data.shot === 'Smash')
   ) {
     if (now - game.lastHit[side] < hitInterval) return
     game.lastHit[side] = now
-    match.pressFor(
-      side,
-      data.shot,
-      room.format === 'free' ? freeAssist : assist,
-      data.x,
-      data.z,
-    )
+    // A pointed shot: finite numbers on the court, mirrored into the shared court
+    // for the guest, whose camera looks from the other end.
+    const point = data.aim
+    const aim =
+      point &&
+      typeof point === 'object' &&
+      Number.isFinite(point.x) &&
+      Number.isFinite(point.z) &&
+      Math.abs(point.x) <= 4 &&
+      Math.abs(point.z) <= 8
+        ? side === 0
+          ? { x: point.x, z: point.z }
+          : { x: -point.x, z: -point.z }
+        : null
+    match.pressFor(side, data.shot, assist, data.x, data.z, aim)
   }
 }
 

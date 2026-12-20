@@ -155,7 +155,7 @@
         <button id="edit-lan"></button
         ><label
           >Room mode<select id="lan-format">
-            <option value="free" selected>Free movement · First to 5</option>
+            <option value="free" selected>Free movement · No limit</option>
             <option value="quick">Quick match · First to 5</option>
             <option value="standard">Standard · Best of 3</option>
           </select></label
@@ -183,6 +183,23 @@
       </div>
       <p id="lan-status" role="status"></p>
       <button id="lan-back">Back</button>
+    </dialog>
+    <dialog id="training-setup" aria-label="Training" closedby="any">
+      <h2>Training</h2>
+      <label
+        >Alex's level<select id="training-level">
+          <option selected>Easy</option>
+          <option>Medium</option>
+          <option>Hard</option>
+        </select></label
+      >
+      <p>
+        Rally against Alex on the whole court. No score limit and no resets:
+        left click or Space is a light hit, right click or 1 a heavy hit. The
+        shuttle comes back to the next server after each point.
+      </p>
+      <button id="start-training" class="primary">Start training</button>
+      <form method="dialog"><button>Back</button></form>
     </dialog>
     <dialog id="setup" aria-label="Play" closedby="any">
       <h2>Singles</h2>
@@ -278,6 +295,22 @@
               type="checkbox"
               aria-labelledby="simple-label"
               aria-describedby="simple-help"
+            />
+          </label>
+          <label class="settings-row">
+            <span>
+              <span id="mouseaim-label">Mouse aiming</span>
+              <span id="mouseaim-help" class="settings-help">
+                Aim shots at the spot under the mouse on the rival's half. Turn
+                off for automatic aim.
+              </span>
+            </span>
+            <input
+              id="mouseaim"
+              type="checkbox"
+              checked
+              aria-labelledby="mouseaim-label"
+              aria-describedby="mouseaim-help"
             />
           </label>
           <label class="settings-row">

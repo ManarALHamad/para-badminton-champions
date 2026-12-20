@@ -135,6 +135,31 @@ export function matchView(
     new T.MeshBasicMaterial({ color: 0xbfff27 }),
   )
   ring.rotation.x = -Math.PI / 2
+  // Aim reticle: where a pointed shot will land.
+  const reticle = new T.Group()
+  const reticleMaterial = new T.MeshBasicMaterial({
+    color: 0xe8ff5a,
+    transparent: true,
+    opacity: 1,
+    depthWrite: false,
+  })
+  const reticleRing = mesh(
+    reticle,
+    new T.RingGeometry(0.32, 0.4, 40),
+    reticleMaterial,
+  )
+  reticleRing.rotation.x = -Math.PI / 2
+  for (const rotation of [0, Math.PI / 2]) {
+    const bar = mesh(reticle, new T.PlaneGeometry(1.0, 0.07), reticleMaterial)
+    bar.rotation.set(-Math.PI / 2, 0, rotation)
+  }
+  reticle.visible = false
+  group.add(reticle)
+  let aimPoint: { x: number; z: number } | null = null
+  let laneOffset = 0
+  function setAim(p: { x: number; z: number } | null) {
+    aimPoint = p
+  }
   const shadow = mesh(
     group,
     new T.PlaneGeometry(0.5, 0.5),
@@ -197,6 +222,7 @@ export function matchView(
     const end = m.phase === 'Point' && m.switched ? -m.score.end : m.score.end
     const court = courtFor(m.sport, m.free)
     const offset = m.free ? 0 : court.offset * end
+    laneOffset = offset
     const service = ready || (m.lastShot === 'Serve' && m.phase === 'Rally')
     unused.visible = !full(m.sport)
     front.visible = seated(m.sport) || service
@@ -234,6 +260,8 @@ export function matchView(
       v.reduced,
       m.score.winner === 1 ? celebration : 0,
     )
+    reticle.visible = Boolean(aimPoint && m.phase !== 'Result')
+    if (aimPoint) reticle.position.set(aimPoint.x + offset, 0.02, aimPoint.z)
     const striker = (ready ? m.score.server : m.hitBy) ? remote : local
     const struck = m.phase !== 'Result' && swing(striker, m, offset)
     if (flick > 0 && m.phase !== 'Result') {
@@ -296,6 +324,8 @@ export function matchView(
     group,
     draw,
     punch,
+    setAim,
+    lane: () => laneOffset,
     swinging: () => flick > 0,
   }
 }

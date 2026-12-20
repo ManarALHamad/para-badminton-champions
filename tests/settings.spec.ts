@@ -74,8 +74,11 @@ for (const [device, viewport] of [
       await expect(
         controls.getByRole('checkbox', { name: 'Simplified controls' }),
       ).toHaveAccessibleDescription(/Move left and right only/)
-      await expect(settings.getByRole('checkbox')).toHaveCount(12)
+      await expect(settings.getByRole('checkbox')).toHaveCount(13)
       await expect(settings.getByRole('combobox')).toHaveCount(2)
+      await expect(
+        controls.getByRole('checkbox', { name: 'Mouse aiming' }),
+      ).toBeChecked()
       await expect(done).toBeInViewport({ ratio: 1 })
 
       const controlsBox = (await controls.boundingBox())!

@@ -14,7 +14,7 @@ function label(id: string, text: string) {
 export function preferences() {
   configureKeys(el('bindings'))
   const options = document.querySelectorAll<HTMLInputElement>(
-    '#preferences input,#preferences select,#setup select',
+    '#preferences input,#preferences select,#setup select,#training-setup select',
   )
   input('reduced').checked = matchMedia(
     '(prefers-reduced-motion:reduce)',
@@ -152,9 +152,13 @@ export function matchHud(hit: (s: Shot | null) => void) {
       'round',
       m.sport +
         ' \u00b7 ' +
-        (s.quick
-          ? 'QUICK  /  FIRST TO 5'
-          : 'GAME ' + Math.min(s.history.length + 1, 3) + '  /  BEST OF 3'),
+        (m.training
+          ? 'TRAINING  /  RALLY ' + (m.rally ?? 0) + '  /  BEST ' + (m.best ?? 0)
+          : s.endless
+            ? 'FREE MOVEMENT  /  NO LIMIT'
+            : s.quick
+            ? 'QUICK  /  FIRST TO 5'
+            : 'GAME ' + Math.min(s.history.length + 1, 3) + '  /  BEST OF 3'),
     )
     for (let i = 0; i < 2; i++) {
       label('point' + i, String(s.points[i]))
@@ -195,7 +199,9 @@ export function matchHud(hit: (s: Shot | null) => void) {
       m.feedback ||
         (m.free
           ? matchMedia('(pointer: fine)').matches
-            ? 'Click · light   Right-click · heavy'
+            ? input('mouseaim').checked
+              ? 'Mouse aims · Click light · Right-click heavy'
+              : 'Click light · Right-click heavy'
             : 'Hit · light   Smash · heavy'
           : key + ' · Hit'),
     )

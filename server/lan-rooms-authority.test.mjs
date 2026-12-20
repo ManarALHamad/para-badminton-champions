@@ -135,12 +135,18 @@ test('standard rooms reject peer poses and simulated state, and expire movement 
   expect(guest.frame().time).toBeCloseTo(2.25, 1)
   await vi.advanceTimersByTimeAsync(1100)
   expect(guest.frame().score.quick).toBe(false)
+  // Best of 3 is played on the open court like every scored room.
+  expect(guest.frame().free).toBe(true)
   expect(guest.frame().phase).toBe('Ready')
   guest.send({ type: 'hit', shot: 'Serve', x: 0, z: 0, side: 0 })
   host.send({ type: 'hit', shot: '__proto__', x: 0, z: 0 })
   await vi.advanceTimersByTimeAsync(150)
   expect(guest.frame().phase).toBe('Ready')
+  // Rooms have two hits (light, heavy); the six-shot names are not accepted.
   host.send({ type: 'hit', shot: 'Serve', x: 1, z: 0 })
+  await vi.advanceTimersByTimeAsync(150)
+  expect(guest.frame().phase).toBe('Ready')
+  host.send({ type: 'hit', shot: null, x: 1, z: 0 })
   await vi.advanceTimersByTimeAsync(34)
   expect(guest.frame().phase).toBe('Rally')
   guest.send({ type: 'pose', x: 50, z: 50, swing: true })
@@ -195,6 +201,38 @@ test('free rooms are authoritative, take only light and heavy hits and let the s
   await vi.advanceTimersByTimeAsync(100)
   expect(host.frame().phase).toBe('Rally')
   expect(host.frame().lastShot).toBe('Serve')
+  expect(host.frame()).toEqual(guest.frame())
+})
+
+test('free rooms honor a pointed shot, mirrored for the guest, and ignore bad aims', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  start()
+  const { host, guest } = await pair('free')
+  await vi.waitFor(() => expect(guest.frame()).toBeDefined())
+  await vi.advanceTimersByTimeAsync(4200)
+  expect(host.frame().phase).toBe('Ready')
+  // Host serves toward the far-right corner of the rival half (negative z is forward).
+  host.send({ type: 'hit', shot: null, x: 0, z: 0, aim: { x: 1.4, z: -4.2 } })
+  await vi.advanceTimersByTimeAsync(100)
+  expect(host.frame().phase).toBe('Rally')
+  expect(host.frame().forecast.landing.x).toBeCloseTo(1.4, 0)
+  expect(host.frame().forecast.landing.z).toBeCloseTo(-4.2, 0)
+  // The guest returns, pointing at its own forward-left in its own view.
+  for (let i = 0; i < 200; i++) {
+    const frame = guest.frame()
+    if (frame.flight >= frame.forecast.intercept.time - 0.5) break
+    await vi.advanceTimersByTimeAsync(20)
+  }
+  guest.send({ type: 'hit', shot: null, x: 0, z: 0, aim: { x: -1.2, z: -5 } })
+  await vi.advanceTimersByTimeAsync(800)
+  expect(host.frame().hitBy).toBe(1)
+  // Guest view (-1.2, -5) is the shared court (1.2, 5).
+  expect(host.frame().forecast.landing.x).toBeCloseTo(1.2, 0)
+  expect(host.frame().forecast.landing.z).toBeCloseTo(5, 0)
+  // Malformed aims are ignored rather than crashing the room.
+  host.send({ type: 'hit', shot: null, x: 0, z: 0, aim: { x: 'a', z: null } })
+  host.send({ type: 'hit', shot: null, x: 0, z: 0, aim: { x: 99, z: 99 } })
+  await vi.advanceTimersByTimeAsync(300)
   expect(host.frame()).toEqual(guest.frame())
 })
 
@@ -266,9 +304,15 @@ test('a quick match result persists until each side votes for a rematch', async 
   for (let points = 1; points <= 5; points++) {
     expect(host.frame().phase).toBe('Ready')
     host.send({ type: 'hit', shot: null, x: 1, z: 0 })
-    await vi.advanceTimersByTimeAsync(4400)
+    // Nobody returns: the point is scored, then the shuttle flies back to the server.
+    for (let i = 0; i < 60 && host.frame().score.points[0] < points; i++)
+      await vi.advanceTimersByTimeAsync(100)
     expect(host.frame().score.points).toEqual([points, 0])
+    for (let i = 0; i < 60 && host.frame().phase === 'Point'; i++)
+      await vi.advanceTimersByTimeAsync(100)
   }
+  for (let i = 0; i < 60 && host.frame().phase === 'Rally'; i++)
+    await vi.advanceTimersByTimeAsync(100)
   expect(guest.frame()).toMatchObject({ phase: 'Result', score: { winner: 0 } })
   guest.send({ type: 'rematch' })
   guest.send({ type: 'rematch' })
@@ -284,6 +328,34 @@ test('a quick match result persists until each side votes for a rematch', async 
     }),
   )
   expect(host.frame()).toEqual(guest.frame())
+})
+
+test('a Free movement room has no scoring limit while Quick and Standard end at their goal', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  start()
+  const { host, guest } = await pair('free')
+  await vi.waitFor(() => expect(guest.frame()?.phase).toBe('Countdown'))
+  expect(host.frame().score).toMatchObject({ endless: true })
+  await vi.advanceTimersByTimeAsync(4100)
+  // Seven unreturned serves: past the first-to-5 goal, the game keeps going.
+  for (let points = 1; points <= 7; points++) {
+    host.send({ type: 'hit', shot: null, x: 1, z: 0 })
+    for (let i = 0; i < 60 && host.frame().score.points[0] < points; i++)
+      await vi.advanceTimersByTimeAsync(100)
+    expect(host.frame().score.points).toEqual([points, 0])
+    expect(host.frame().score.winner).toBeNull()
+    for (let i = 0; i < 60 && host.frame().phase === 'Point'; i++)
+      await vi.advanceTimersByTimeAsync(100)
+    expect(host.frame().phase).toBe('Ready')
+  }
+  expect(host.frame()).toEqual(guest.frame())
+})
+
+test('quick rooms are not endless', async () => {
+  start()
+  const { host } = await pair('quick')
+  await vi.waitFor(() => expect(host.frame()).toBeDefined())
+  expect(host.frame().score.endless).toBe(false)
 })
 
 test('closes a client that exceeds the room message rate', async () => {
