@@ -19,6 +19,8 @@ import {
   other,
   Score,
   sign,
+  courtFor,
+  type Position,
   type Side,
 } from './rules.ts'
 
@@ -63,6 +65,8 @@ export class Match {
   pressDelta = 0
   private swingX = 0
   private swingWindow = 1
+  // Where the player pointed the shot, in the same court coordinates as the ball.
+  private swingAim: Position | null = null
   delay = 0
   cooldown = 0
   out = false
@@ -160,7 +164,14 @@ export class Match {
     this.phase = this.score.winner === null ? 'Point' : 'Result'
     this.effect(this.phase === 'Result' && winner === 0 ? 'victory' : 'point')
   }
-  strike(side: Side, shot: Shot, x: number, quality: number, depthAim = 0) {
+  strike(
+    side: Side,
+    shot: Shot,
+    x: number,
+    quality: number,
+    depthAim = 0,
+    point: Position | null = null,
+  ) {
     const b = this.ball,
       [player, rival] = this.rig.chairs,
       s = sign(side),
@@ -183,6 +194,24 @@ export class Match {
                 (shot === 'Serve' ? clamp(depthAim) * 1.12 : 0)),
           }
     if (this.free && side === 1 && this.bot && shot !== 'Serve') target.x *= 1.6
+    if (this.free && !(side === 1 && this.bot)) {
+      if (point) {
+        // Pointed shot: land near the aimed spot, with less accuracy on a poor swing.
+        const reach = error * 0.6
+        target.x = clamp(point.x + noise() * reach, -2.5, 2.5)
+        target.z =
+          -s *
+          clamp(
+            Math.abs(point.z) + noise() * reach,
+            courtFor(this.sport, true).short + 0.07,
+            shot === 'Serve' ? 5.8 : 6.3,
+          )
+      } else if (shot !== 'Serve') {
+        // Stick or key aim: forward shortens the shot, back lengthens it.
+        const depth = clamp(strokes[shot].depth + depthAim * 1.6, 1.5, 6.3)
+        target.z = -s * (depth + noise() * error * 0.4)
+      }
+    }
     if (full(this.sport) && !this.free) {
       if (shot === 'Serve')
         target.x =
@@ -260,8 +289,14 @@ export class Match {
     }
     this.effect(shot)
   }
-  press(shot: Shot | null, assist: Assistance, x: number, depthAim = 0) {
-    this.pressFor(0, shot, assist, x, depthAim)
+  press(
+    shot: Shot | null,
+    assist: Assistance,
+    x: number,
+    depthAim = 0,
+    aim: Position | null = null,
+  ) {
+    this.pressFor(0, shot, assist, x, depthAim, aim)
   }
   pressFor(
     side: Side,
@@ -269,6 +304,7 @@ export class Match {
     assist: Assistance,
     x: number,
     depthAim = 0,
+    aim: Position | null = null,
   ) {
     if (side === 1 && this.bot) return
     if (this.phase === 'Ready' && this.score.server === side) {
@@ -280,6 +316,7 @@ export class Match {
         x,
         1,
         this.free ? (shot === 'Smash' ? -0.7 : 0.6) : depthAim,
+        aim,
       )
       return
     }
@@ -305,23 +342,26 @@ export class Match {
       return
     }
     this.pending = this.free
-      ? this.pick(side, shot)
+      ? this.pick(side, shot, aim)
       : assist.single || !shot || shot === 'Serve'
         ? Math.abs(this.rig.chairs[other(side)].z) > 4.75
           ? 'Drop'
           : 'Clear'
         : shot
     this.swingX = x
+    this.swingAim = aim
     this.swingWindow = window
     this.delay = Math.max(0, -wait - 0.035)
   }
   // Light hit: clear, or a drop when the rival is deep. Heavy hit: smash from a
   // high contact, otherwise a flat drive.
-  private pick(side: Side, shot: Shot | null): Shot {
+  private pick(side: Side, shot: Shot | null, aim: Position | null): Shot {
     if (shot === 'Smash')
       return this.forecast && this.forecast.intercept.y >= 1.1
         ? 'Smash'
         : 'Drive'
+    // Pointed light shot: short spots become drops, deep spots clears.
+    if (aim) return Math.abs(aim.z) < 3.2 ? 'Drop' : 'Clear'
     return Math.abs(this.rig.chairs[other(side)].z) > 4.75 ? 'Drop' : 'Clear'
   }
   // Each input is local to its player: positive X is right, negative Z is forward.
@@ -495,7 +535,14 @@ export class Match {
               : this.feedback === 'Good'
                 ? 0.85
                 : 0.55
-          this.strike(this.receiver, this.pending, ai ? x : this.swingX, q)
+          this.strike(
+            this.receiver,
+            this.pending,
+            ai ? x : this.swingX,
+            q,
+            0,
+            this.swingAim,
+          )
           return
         }
         if (this.flight > f.intercept.time + 0.21 || this.delay < -0.18) {

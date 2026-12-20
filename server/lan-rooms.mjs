@@ -185,13 +185,22 @@ function handleGameMessage(room, socket, data, now) {
   ) {
     if (now - game.lastHit[side] < hitInterval) return
     game.lastHit[side] = now
-    match.pressFor(
-      side,
-      data.shot,
-      assist,
-      data.x,
-      data.z,
-    )
+    // A pointed shot: finite numbers on the court, mirrored into the shared court
+    // for the guest, whose camera looks from the other end.
+    const point = data.aim
+    const aim =
+      room.format === 'free' &&
+      point &&
+      typeof point === 'object' &&
+      Number.isFinite(point.x) &&
+      Number.isFinite(point.z) &&
+      Math.abs(point.x) <= 4 &&
+      Math.abs(point.z) <= 8
+        ? side === 0
+          ? { x: point.x, z: point.z }
+          : { x: -point.x, z: -point.z }
+        : null
+    match.pressFor(side, data.shot, assist, data.x, data.z, aim)
   }
 }
 

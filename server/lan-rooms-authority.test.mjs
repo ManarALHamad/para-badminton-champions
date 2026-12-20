@@ -198,6 +198,38 @@ test('free rooms are authoritative, take only light and heavy hits and let the s
   expect(host.frame()).toEqual(guest.frame())
 })
 
+test('free rooms honor a pointed shot, mirrored for the guest, and ignore bad aims', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  start()
+  const { host, guest } = await pair('free')
+  await vi.waitFor(() => expect(guest.frame()).toBeDefined())
+  await vi.advanceTimersByTimeAsync(4200)
+  expect(host.frame().phase).toBe('Ready')
+  // Host serves toward the far-right corner of the rival half (negative z is forward).
+  host.send({ type: 'hit', shot: null, x: 0, z: 0, aim: { x: 1.4, z: -4.2 } })
+  await vi.advanceTimersByTimeAsync(100)
+  expect(host.frame().phase).toBe('Rally')
+  expect(host.frame().forecast.landing.x).toBeCloseTo(1.4, 0)
+  expect(host.frame().forecast.landing.z).toBeCloseTo(-4.2, 0)
+  // The guest returns, pointing at its own forward-left in its own view.
+  for (let i = 0; i < 200; i++) {
+    const frame = guest.frame()
+    if (frame.flight >= frame.forecast.intercept.time - 0.5) break
+    await vi.advanceTimersByTimeAsync(20)
+  }
+  guest.send({ type: 'hit', shot: null, x: 0, z: 0, aim: { x: -1.2, z: -5 } })
+  await vi.advanceTimersByTimeAsync(800)
+  expect(host.frame().hitBy).toBe(1)
+  // Guest view (-1.2, -5) is the shared court (1.2, 5).
+  expect(host.frame().forecast.landing.x).toBeCloseTo(1.2, 0)
+  expect(host.frame().forecast.landing.z).toBeCloseTo(5, 0)
+  // Malformed aims are ignored rather than crashing the room.
+  host.send({ type: 'hit', shot: null, x: 0, z: 0, aim: { x: 'a', z: null } })
+  host.send({ type: 'hit', shot: null, x: 0, z: 0, aim: { x: 99, z: 99 } })
+  await vi.advanceTimersByTimeAsync(300)
+  expect(host.frame()).toEqual(guest.frame())
+})
+
 test('an omitted format still relays only sanitized practice poses', async () => {
   start()
   const { host, guest } = await pair(undefined)

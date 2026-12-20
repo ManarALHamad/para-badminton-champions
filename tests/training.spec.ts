@@ -133,3 +133,32 @@ test('the court is redrawn every frame in Training, before and after the serve',
   await page.waitForTimeout(300)
   expect(await renders(1000)).toBeGreaterThan(30)
 })
+
+test('the mouse aims: a reticle follows the pointer over the rival half and clicking still serves', async ({
+  page,
+}) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.setViewportSize({ width: 1100, height: 650 })
+  await page.goto('/')
+  await page.click('#training')
+  await page.click('#start-training')
+  await expect(page.locator('#swing')).toHaveText('Short serve', {
+    timeout: 20000,
+  })
+  await expect(page.locator('#grade')).toContainText('Mouse aims')
+  const shot = async (x: number, y: number) => {
+    await page.mouse.move(x, y, { steps: 4 })
+    await page.waitForTimeout(250)
+    return page.locator('#court').screenshot()
+  }
+  const far = await shot(450, 280)
+  const farRight = await shot(700, 280)
+  const parked = await shot(550, 640)
+  expect(far.equals(farRight)).toBe(false)
+  expect(far.equals(parked)).toBe(false)
+  await page.mouse.move(450, 280)
+  await page.mouse.click(450, 280)
+  await expect(page.locator('#swing')).toHaveText('Hit')
+  expect(errors).toEqual([])
+})

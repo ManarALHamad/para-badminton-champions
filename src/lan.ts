@@ -170,8 +170,19 @@ export function bindLan(hooks: Hooks) {
     send: (pose: Pose) => send({ type: 'pose', ...pose }),
     input: (x: number, z: number) =>
       send({ type: 'input', x: unit(x), z: unit(z) }),
-    hit: (shot: Shot | null, x: number, z: number) =>
-      send({ type: 'hit', shot, x: unit(x), z: unit(z) }),
+    hit: (
+      shot: Shot | null,
+      x: number,
+      z: number,
+      aim: { x: number; z: number } | null = null,
+    ) =>
+      send({
+        type: 'hit',
+        shot,
+        x: unit(x),
+        z: unit(z),
+        ...(aim ? { aim: { x: aim.x, z: aim.z } } : {}),
+      }),
     replay: () => send({ type: 'rematch' }),
   }
 }

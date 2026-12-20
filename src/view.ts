@@ -54,6 +54,9 @@ export function createView(canvas: HTMLCanvasElement) {
     peerZ = -4.6,
     peerSwing = 0
   const court = matchView(scene, camera, blue, red)
+  const raycaster = new T.Raycaster(),
+    floor = new T.Plane(new T.Vector3(0, 1, 0), 0),
+    spot = new T.Vector3()
   let current: MatchFrame | undefined, visual: Visuals | undefined
   let previousPhase = '',
     idle = 0
@@ -227,6 +230,25 @@ export function createView(canvas: HTMLCanvasElement) {
       // Drop the dynamic shadow pass only when resolution by itself isn't enough.
       renderer.shadowMap.enabled = quality < 2
       sizeBuffer()
+      dirty = true
+    },
+    // Court point under a screen position, or null when the pointer is off the floor.
+    aim(clientX: number, clientY: number) {
+      const box = canvas.getBoundingClientRect()
+      if (!box.width || !box.height) return null
+      raycaster.setFromCamera(
+        new T.Vector2(
+          ((clientX - box.left) / box.width) * 2 - 1,
+          -(((clientY - box.top) / box.height) * 2 - 1),
+        ),
+        camera,
+      )
+      return raycaster.ray.intersectPlane(floor, spot)
+        ? { x: spot.x, z: spot.z }
+        : null
+    },
+    setAim(p: { x: number; z: number } | null) {
+      court.setAim(p)
       dirty = true
     },
     // `live` is a local match object that changes in place every tick, so the

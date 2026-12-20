@@ -297,6 +297,7 @@ async function boot() {
   }
   function stop() {
     playing = false
+    view.setAim(null)
     controls.clear()
     cancelAnimationFrame(request)
     desk.loops(false, false)
@@ -321,12 +322,25 @@ async function boot() {
     view.venue(venue)
     view.reset(true, visual.reduced)
   }
+  // Mouse aim: the court spot under the pointer on the rival's half, or null
+  // (touch, pad, or a pointer over your own half) to use stick/auto aim.
+  let pointer: { x: number; y: number } | null = null
+  function aimSpot() {
+    if (!pointer || !el('game').classList.contains('free')) return null
+    const p = view.aim(pointer.x, pointer.y)
+    if (!p || p.z > -1) return null
+    return {
+      x: Math.max(-2.5, Math.min(2.5, p.x)),
+      z: Math.max(-6.3, Math.min(-2.05, p.z)),
+    }
+  }
   function hit(shot: Shot | null) {
     if (!playing) return
+    const aim = aimSpot()
     if (lanMatch) {
       const { x, z } = controls.state
       view.swingNow()
-      lan.hit(shot, x, z)
+      lan.hit(shot, x, z, aim)
       return
     }
     if (match) view.swingNow()
@@ -336,6 +350,7 @@ async function boot() {
         aid,
         controls.state.x,
         aid.simple || aid.single ? 0 : controls.state.z,
+        aim,
       )
     else {
       view.hit()
@@ -386,6 +401,14 @@ async function boot() {
   // Free-roam LAN rooms: left click is a light hit, right click a heavy hit.
   const freeMouse = () =>
     playing && el('game').classList.contains('free') && !el('game').hidden
+  const track = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return
+    pointer = { x: e.clientX, y: e.clientY }
+    const over = (e.target as Element).closest?.('button, dialog, a, input, select, label')
+    view.setAim(freeMouse() && !over ? aimSpot() : null)
+  }
+  window.addEventListener('pointermove', track)
+  window.addEventListener('pointerdown', track, true)
   window.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'mouse' || !freeMouse()) return
     if (
