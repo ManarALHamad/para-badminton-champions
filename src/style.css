@@ -400,6 +400,105 @@ dialog :is(select, input):focus-visible {
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
+#lan-room {
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+#lan-roster {
+  margin-bottom: 12px;
+}
+.lan-teams {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.team-blue {
+  --team-color: #8ac9ff;
+}
+.team-red {
+  --team-color: #ffa79e;
+}
+.lan-team {
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid #7892b65c;
+  border-top: 3px solid var(--team-color);
+  border-radius: 9px;
+  background: #081632bd;
+}
+.lan-team h3 {
+  margin: 2px 0 7px;
+  color: var(--team-color);
+  font-size: 14px;
+}
+.lan-team ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.lan-team li > * {
+  display: grid;
+  align-items: center;
+  box-sizing: border-box;
+  height: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 5px;
+  font-size: 12px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.lan-team li[data-occupied='false'] > * {
+  color: #c1cde0;
+}
+.lan-team button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--lime);
+}
+#lan-swap-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+#court-labels {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+#court-labels span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 2px 5px;
+  white-space: nowrap;
+  border: 1px solid var(--team-color);
+  border-radius: 4px;
+  background: #060f22f0;
+  color: var(--team-color);
+  font-size: 11px;
+  font-weight: 700;
+}
+#court-labels .local-athlete {
+  color: #fff;
+  border-width: 2px;
+}
+#court-labels .serving-athlete::before {
+  content: '● ';
+  color: var(--lime);
+}
+.match .line .identity:is(.team-blue, .team-red) {
+  display: grid;
+  gap: 1px;
+  color: var(--team-color);
+}
+.match .identity small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #cfdbed;
+  font-size: 0.74em;
+}
 #lan-code {
   color: var(--lime);
   font:
@@ -764,6 +863,11 @@ kbd {
   }
   .match .tools {
     gap: 6px;
+  }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .doubles #call {
+    top: 138px;
   }
 }
 @media (max-height: 560px) and (orientation: landscape) {

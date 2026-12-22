@@ -2,6 +2,7 @@ import { parsePlayer, defaultPlayer, opponent } from '../src/profile.ts'
 import { randomBytes } from 'node:crypto'
 import { isIPv4, isIPv6 } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
+import { DoublesMatch } from '../src/doubles.ts'
 import { Match } from '../src/match.ts'
 import { movement } from '../src/movement.ts'
 
@@ -18,6 +19,7 @@ const assist = Object.freeze({
 })
 const neutral = { x: 0, z: 0, assist }
 const axis = (value) => Number.isFinite(value) && Math.abs(value) <= 1
+const validSlot = (value) => Number.isInteger(value) && value >= 0 && value < 4
 
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
 const send = (socket, message) => {
@@ -26,8 +28,40 @@ const send = (socket, message) => {
   socket.send(JSON.stringify(message))
 }
 
+function sendRoster(room, message) {
+  const seats = room.seats.map((seat) => seat?.player ?? null)
+  room.seats.forEach((seat, slot) => {
+    if (!seat) return
+    send(seat.socket, {
+      type: 'roster',
+      code: room.code,
+      hosting: seat.socket === room.host,
+      slot,
+      seats,
+      ...(message ? { message } : {}),
+    })
+  })
+}
+
+function swapSeats(room, { a, b }) {
+  if (!validSlot(a) || !validSlot(b) || a === b) return
+  const first = room.seats[a]
+  const second = room.seats[b]
+  if (!first && !second) return
+  room.seats[a] = second
+  room.seats[b] = first
+  sendRoster(room)
+}
+
 function sendReady(room) {
   const ready = { type: 'ready', venue: room.venue, format: room.format }
+  if (room.seats) {
+    ready.players = room.seats.map((seat) => seat.player)
+    room.seats.forEach(({ socket }, slot) =>
+      send(socket, { ...ready, slot, side: slot < 2 ? 'blue' : 'red' }),
+    )
+    return
+  }
   if (room.custom || room.guestPlayer)
     ready.players = [
       room.player,
@@ -90,8 +124,13 @@ function sendFrame(room, match) {
       rig: { chairs: match.rig.chairs },
     },
   }
-  send(room.host, packet)
-  send(room.guest, packet)
+  if (room.seats) {
+    packet.frame.doubles = match.doubles
+    for (const { socket } of room.seats) send(socket, packet)
+  } else {
+    send(room.host, packet)
+    send(room.guest, packet)
+  }
 }
 
 function stopGame(room) {
@@ -104,36 +143,40 @@ function stopGame(room) {
 
 async function startGame(room, ready = false) {
   stopGame(room)
+  const doubles = Boolean(room.seats)
+  const slots = doubles ? 4 : 2
   const game = {
-    inputs: [neutral, neutral],
-    lastHit: [-Infinity, -Infinity],
+    inputs: Array(slots).fill(neutral),
+    lastHit: Array(slots).fill(-Infinity),
     votes: new Set(),
   }
   room.game = game
   try {
-    const rig = await movement()
+    const rig = await movement(slots)
     // A close, rejoin or shutdown may replace this game during WASM init.
     if (room.game !== game) return rig.dispose()
     game.rig = rig
-    if (
-      room.host.readyState !== WebSocket.OPEN ||
-      room.guest?.readyState !== WebSocket.OPEN
-    )
+    const sockets = doubles
+      ? room.seats.map((seat) => seat?.socket)
+      : [room.host, room.guest]
+    if (sockets.some((socket) => socket?.readyState !== WebSocket.OPEN))
       return stopGame(room)
-    const match = new Match(
-      rig,
-      'Medium',
-      // 'free' is the older name of the Quick room.
-      room.format === 'quick' || room.format === 'free',
-      () => {},
-      Math.random,
-      true,
-      // Every scored room plays on the open court with no resets.
-      true,
-      room.player.sport,
-    )
+    const match = doubles
+      ? new DoublesMatch(rig, room.format, room.player.sport)
+      : new Match(
+          rig,
+          'Medium',
+          // 'free' is the older name of the Quick room.
+          room.format === 'quick' || room.format === 'free',
+          () => {},
+          Math.random,
+          true,
+          // Every scored room plays on the open court with no resets.
+          true,
+          room.player.sport,
+        )
     // Free movement has no scoring limit: points keep counting and nothing ends the game.
-    if (room.format === 'free') match.score.endless = true
+    if (!doubles && room.format === 'free') match.score.endless = true
     game.match = match
     if (ready) sendReady(room)
     sendFrame(room, match)
@@ -145,10 +188,14 @@ async function startGame(room, ready = false) {
       // steps; all clients see the same clock, independent of local preferences.
       const seconds = Math.min(0.25, (now - previous) / 1000) * matchSpeed
       previous = now
-      const [host, guest] = game.inputs.map((input) =>
+      const inputs = game.inputs.map((input) =>
         now < input.until ? input : neutral,
       )
-      match.step(seconds, host.x, host.z, assist, guest)
+      if (doubles) match.step(seconds, inputs)
+      else {
+        const [host, guest] = inputs
+        match.step(seconds, host.x, host.z, assist, guest)
+      }
       sendFrame(room, match)
       if (match.phase === 'Result') clearInterval(game.timer)
     }, 1000 / frameRate)
@@ -156,6 +203,8 @@ async function startGame(room, ready = false) {
   } catch {
     if (room.game !== game) return
     stopGame(room)
+    if (doubles)
+      return sendRoster(room, 'Could not start the match. Try again.')
     send(room.guest, {
       type: 'error',
       message: 'Could not start the match. Try again.',
@@ -168,26 +217,33 @@ function handleGameMessage(room, socket, data, now) {
   const game = room.game
   const match = game?.match
   if (!match) return
-  const side = room.host === socket ? 0 : 1
+  const doubles = Boolean(room.seats)
+  const slot = doubles
+    ? room.seats.findIndex((seat) => seat?.socket === socket)
+    : room.host === socket
+      ? 0
+      : 1
+  if (slot < 0) return
+  const side = doubles ? Math.floor(slot / 2) : slot
   if (match.phase === 'Result') {
-    if (data.type !== 'rematch' || game.votes.has(side)) return
-    game.votes.add(side)
-    if (game.votes.size === 2) void startGame(room)
+    if (data.type !== 'rematch' || game.votes.has(slot)) return
+    game.votes.add(slot)
+    if (game.votes.size === game.inputs.length) void startGame(room)
     else send(socket, { type: 'rematch', waiting: true })
     return
   }
   if (!axis(data.x) || !axis(data.z)) return
   if (data.type === 'input') {
-    game.inputs[side] = { x: data.x, z: data.z, assist, until: now + inputTtl }
+    game.inputs[slot] = { x: data.x, z: data.z, assist, until: now + inputTtl }
   } else if (
     data.type === 'hit' &&
     // Two hits in every room: light (null) and heavy (Smash).
     (data.shot === null || data.shot === 'Smash')
   ) {
-    if (now - game.lastHit[side] < hitInterval) return
-    game.lastHit[side] = now
+    if (now - game.lastHit[slot] < hitInterval) return
+    game.lastHit[slot] = now
     // A pointed shot: finite numbers on the court, mirrored into the shared court
-    // for the guest, whose camera looks from the other end.
+    // for the red side, whose camera looks from the other end.
     const point = data.aim
     const aim =
       point &&
@@ -200,7 +256,8 @@ function handleGameMessage(room, socket, data, now) {
           ? { x: point.x, z: point.z }
           : { x: -point.x, z: -point.z }
         : null
-    match.pressFor(side, data.shot, assist, data.x, data.z, aim)
+    if (doubles) match.pressFor(slot, data.shot, data.x, data.z, aim)
+    else match.pressFor(side, data.shot, assist, data.x, data.z, aim)
   }
 }
 
@@ -293,6 +350,20 @@ export function lanRooms() {
         }
         if (!data || typeof data !== 'object' || Array.isArray(data)) return
         if (room) {
+          if (room.seats && !room.game) {
+            if (room.host !== socket) return
+            if (data.type === 'swap') swapSeats(room, data)
+            if (data.type === 'start') {
+              if (
+                room.seats.some(
+                  (seat) => seat?.socket.readyState !== WebSocket.OPEN,
+                )
+              )
+                return fail('Fill all four seats before starting.')
+              void startGame(room, true)
+            }
+            return
+          }
           if (room.format !== 'practice')
             return handleGameMessage(room, socket, data, now)
           if (
@@ -316,8 +387,10 @@ export function lanRooms() {
         if (data.type === 'host') {
           if (!Number.isInteger(data.venue) || data.venue < 0 || data.venue > 2)
             return fail('Invalid arena.')
+          const doubles = data.mode === 'doubles'
           const format = data.format === undefined ? 'practice' : data.format
-          if (!formats.has(format)) return fail('Invalid match format.')
+          if (!formats.has(format) || (doubles && format === 'practice'))
+            return fail('Invalid match format.')
           do {
             code = randomBytes(3).toString('hex').toUpperCase()
           } while (rooms.has(code))
@@ -330,24 +403,34 @@ export function lanRooms() {
             format,
             game: null,
           }
+          if (doubles) {
+            room.code = code
+            room.seats = [{ socket, player }, null, null, null]
+          }
           rooms.set(code, room)
-          send(socket, { type: 'waiting', code })
+          if (doubles) sendRoster(room)
+          else send(socket, { type: 'waiting', code })
         } else if (data.type === 'join') {
           if (typeof data.code !== 'string' || !/^[A-F0-9]{6}$/.test(data.code))
             return fail('Enter a valid six-character room code.')
           const available = rooms.get(data.code)
           if (!available || available.host.readyState !== WebSocket.OPEN)
             return fail('Room not found. Check the code.')
-          if (available.guest) return fail('Room is full.')
+          const slot = available.seats?.indexOf(null)
+          if (available.guest || slot === -1) return fail('Room is full.')
           if (available.player.sport !== player.sport)
             return fail(
               'Choose ' +
                 available.player.sport +
                 ' in Athlete to join this room.',
             )
-          available.guestPlayer = data.player === undefined ? null : player
           code = data.code
           room = available
+          if (room.seats) {
+            room.seats[slot] = { socket, player }
+            return sendRoster(room)
+          }
+          room.guestPlayer = data.player === undefined ? null : player
           room.guest = socket
           if (room.format === 'practice') sendReady(room)
           else void startGame(room, true)
@@ -356,6 +439,23 @@ export function lanRooms() {
       socket.on('close', () => {
         if (!room) return
         stopGame(room)
+        if (room.seats) {
+          if (rooms.get(code) !== room) return
+          if (room.host === socket) {
+            rooms.delete(code)
+            for (const seat of room.seats) {
+              if (!seat || seat.socket === socket) continue
+              send(seat.socket, { type: 'ended' })
+              seat.socket.close(1000)
+            }
+          } else {
+            const slot = room.seats.findIndex((seat) => seat?.socket === socket)
+            if (slot < 0) return
+            room.seats[slot] = null
+            sendRoster(room, 'A player left. Refill the seat to start again.')
+          }
+          return
+        }
         if (room.host === socket) {
           rooms.delete(code)
           send(room.guest, { type: 'ended' })

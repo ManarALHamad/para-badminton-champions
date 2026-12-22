@@ -62,6 +62,7 @@
       <img src="/bpbi-2027.png" alt="" />Preparing court…
     </div>
     <section id="game" hidden>
+      <div id="court-labels" aria-hidden="true" hidden></div>
       <header>
         <div id="mode" role="status"></div>
         <div class="tools">
@@ -149,11 +150,17 @@
       <h2 id="lan-title">LAN Multiplayer</h2>
       <div id="lan-choices">
         <p>
-          Both players need the same sport class and trusted network. Your name
-          and appearance are visible in the room.
+          Everyone needs the same sport class and trusted network. One player
+          per device. Your name and appearance are visible in the room.
         </p>
-        <button id="edit-lan"></button
-        ><label
+        <button id="edit-lan"></button>
+        <label for="lan-players"
+          >Players<select id="lan-players">
+            <option value="singles" selected>Singles (1v1)</option>
+            <option value="doubles">Doubles (2v2)</option>
+          </select></label
+        >
+        <label
           >Room mode<select id="lan-format">
             <option value="free" selected>Free movement · No limit</option>
             <option value="quick">Quick match · First to 5</option>
@@ -181,6 +188,22 @@
         <p>Room code</p>
         <code id="lan-code"></code>
       </div>
+      <section id="lan-roster" aria-label="Doubles roster" hidden>
+        <div class="lan-teams">
+          <section class="lan-team team-blue" aria-labelledby="lan-blue">
+            <h3 id="lan-blue">Blue Team</h3>
+            <ol id="lan-blue-seats"></ol>
+          </section>
+          <section class="lan-team team-red" aria-labelledby="lan-red">
+            <h3 id="lan-red">Red Team</h3>
+            <ol id="lan-red-seats"></ol>
+          </section>
+        </div>
+        <p id="lan-swap-hint" hidden>Choose two seats to swap players.</p>
+        <button id="lan-start" class="primary" hidden disabled>
+          Start match
+        </button>
+      </section>
       <p id="lan-status" role="status"></p>
       <button id="lan-back">Back</button>
     </dialog>

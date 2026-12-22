@@ -1,5 +1,5 @@
 import { profile, storeProfile } from './local'
-import { opponent, type Player } from './profile'
+import { opponent } from './profile'
 import { setupStudio } from './studio'
 import { bindControls, onPress } from './controls'
 import './style.css'
@@ -30,8 +30,13 @@ import { el, input, dialog, preferences, matchHud } from './interface'
 import type { Match, Effect } from './match'
 import type { Difficulty } from './opponent'
 import type { Shot } from './flight'
-import { bindLan, type LanSide } from './lan'
-import { perspective, type MatchFrame } from './matchFrame'
+import { bindLan, type LanPlayers, type LanSide } from './lan'
+import {
+  doublesOrder,
+  perspective,
+  type DoublesSlot,
+  type MatchFrame,
+} from './matchFrame'
 const sound = input('sound'),
   speed = input('speed')
 const { save, aid, visual } = preferences()
@@ -100,6 +105,7 @@ async function boot() {
     venue = 0,
     match: Match | null = null,
     lanSide: LanSide | null = null,
+    lanSlot: DoublesSlot | undefined,
     lanMatch = false,
     networkFrame: MatchFrame | null = null,
     networkHud = false,
@@ -115,32 +121,36 @@ async function boot() {
   )
   const hud = matchHud(hit)
   let celebration = 0
-  let players: [Player, Player] = [
-    profile.player,
-    opponent(profile.player.sport),
-  ]
+  let players: LanPlayers = [profile.player, opponent(profile.player.sport)]
   setupStudio(() => home())
   const lan = bindLan({
     venue: () => venue,
-    ready: (arena, side, format, roster) => {
+    ready: (arena, side, format, roster, slot) => {
       players = roster
       lanSide = side
+      lanSlot = roster.length === 4 ? slot : undefined
       lanMatch = format !== 'practice'
       view.venue(arena, false)
       start('lan')
     },
-    lobby: home,
+    lobby: () => {
+      if (lanSide) dialog('preferences').close()
+      home()
+    },
     peer: ({ x, z, swing }) => view.peer(-x, -z, Boolean(swing)),
     frame: (frame) => {
       if (!lanMatch) return
       const restarting =
         networkFrame?.phase === 'Result' && frame.phase === 'Countdown'
-      networkFrame = perspective(frame, lanSide === 'red' ? 1 : 0)
+      networkFrame = perspective(frame, lanSide === 'red' ? 1 : 0, lanSlot)
       // A background tab can have throttled animation frames. Keep shared
       // score, shot calls and server changes in sync with the room clock.
       if (!networkHud) {
-        el('game').classList.toggle('free', Boolean(networkFrame.free))
-        hud.setup(networkFrame, lanSide, players)
+        el('game').classList.toggle(
+          'free',
+          Boolean(networkFrame.free || networkFrame.doubles),
+        )
+        hud.setup(networkFrame, lanSide, players, lanSlot)
         hud.refresh()
         el('retry').hidden = true
         networkHud = true
@@ -155,7 +165,10 @@ async function boot() {
     },
     rematch: () => {
       el('lan-rematch-status').hidden = false
-      el('lan-rematch-status').textContent = 'Waiting for the other player…'
+      el('lan-rematch-status').textContent =
+        lanSlot === undefined
+          ? 'Waiting for the other player…'
+          : 'Waiting for the other players…'
     },
   })
   function play(name: Effect | 'click') {
@@ -239,10 +252,11 @@ async function boot() {
   function resume() {
     dialog('paused').close()
     el('pause').focus({ preventScroll: true })
+    const simple = aid.simple && lanSlot === undefined
     el('hint').textContent =
-      (aid.simple ? 'Left / right' : 'Arrow keys') +
+      (simple ? 'Left / right' : 'Arrow keys') +
       ' to move   ·   Swing to practice   ·   Esc to pause'
-    el('pad').classList.toggle('simple', aid.simple)
+    el('pad').classList.toggle('simple', simple)
     hud.refresh()
     view.setFixed(visual.reduced)
     celebration = 0
@@ -256,8 +270,11 @@ async function boot() {
     dialog('training-setup').close()
     dialog('lan-room').close()
     dialog('results').close()
-    if (mode !== 'lan') lanSide = null
-    if (mode !== 'lan') lanMatch = false
+    if (mode !== 'lan') {
+      lanSide = null
+      lanSlot = undefined
+      lanMatch = false
+    }
     el('game').classList.remove('free')
     networkFrame = null
     networkHud = false
@@ -269,7 +286,12 @@ async function boot() {
     el('game').hidden = false
     el('home').hidden = true
     if (!lanSide) players = [profile.player, opponent(profile.player.sport)]
-    view.roster(...players)
+    if (lanSlot === undefined) view.roster(players[0], players[1])
+    else {
+      const order = doublesOrder(lanSlot)
+      const [local, rival, partner, other] = order.map((i) => players[i])
+      view.roster(local, rival, { partner, other, order })
+    }
     rig.reset(false, 0, profile.player.sport)
     match =
       mode === 'match' || mode === 'training'
@@ -314,6 +336,7 @@ async function boot() {
     dialog('results').close()
     match = null
     lanSide = null
+    lanSlot = undefined
     lanMatch = false
     networkFrame = null
     el('home').hidden = false
@@ -341,6 +364,7 @@ async function boot() {
   }
   function hit(shot: Shot | null) {
     if (!playing) return
+    if (lanSlot !== undefined && shot !== null && shot !== 'Smash') return
     const aim = aimSpot()
     if (lanMatch) {
       const { x, z } = controls.state
