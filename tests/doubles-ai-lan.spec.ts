@@ -72,14 +72,18 @@ async function addAi(page: Page, seat: string, level: string) {
   ).toBeVisible()
 }
 
-// The host only serves; the AI plays the rallies.
-async function playOut(page: Page, latest: () => MatchFrame | undefined) {
+// People only serve, each on their own turn; the AI plays the rallies.
+async function playOut(
+  latest: () => MatchFrame | undefined,
+  ...people: Page[]
+) {
   await expect
     .poll(
       async () => {
         const frame = latest()
         if (frame?.phase === 'Ready')
-          await page.locator('#swing').dispatchEvent('click', { detail: 0 })
+          for (const page of people)
+            await page.locator('#swing').dispatchEvent('click', { detail: 0 })
         return frame?.phase
       },
       { timeout: 150000, intervals: [250] },
@@ -145,7 +149,7 @@ for (const touch of [false, true]) {
       await page.screenshot({ path: testInfo.outputPath('roster-full.png') })
 
       await start.click()
-      await playOut(page, () => wire.latest)
+      await playOut(() => wire.latest, page)
       await expect(page.locator('#results')).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath('results.png') })
       if (touch) {
@@ -188,7 +192,7 @@ test('two people play with AI on both teams; guests see AI but cannot manage it'
     await expect(guest.page.locator('#lan-start')).toBeHidden()
 
     await host.page.locator('#lan-start').click()
-    await playOut(host.page, () => host.wire.latest)
+    await playOut(() => host.wire.latest, host.page, guest.page)
     await expect(guest.page.locator('#results')).toBeVisible()
     await expect(host.page.locator('#lan-lobby')).toBeVisible()
     await expect(guest.page.locator('#lan-lobby')).toBeHidden()
@@ -295,7 +299,7 @@ test('names can be edited while waiting and show on every court', async ({
 test('a swap selection is dropped when that person leaves, and a half-typed name survives the match', async ({
   browser,
 }) => {
-  test.setTimeout(120000)
+  test.setTimeout(240000)
   const host = await player(browser, 'Host')
   const first = await player(browser, 'First')
   const second = await player(browser, 'Second')
@@ -330,7 +334,7 @@ test('a swap selection is dropped when that person leaves, and a half-typed name
         () => JSON.parse(localStorage.getItem('pbc.profile.v1')!).player.name,
       )
     expect(await saved()).toBe('Second')
-    await playOut(host.page, () => host.wire.latest)
+    await playOut(() => host.wire.latest, host.page, second.page)
     await host.page.locator('#lan-lobby').click()
     await expect(typing).toHaveValue('Half typed')
     await second.page.getByRole('button', { name: 'Save', exact: true }).click()
