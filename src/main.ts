@@ -126,13 +126,15 @@ async function boot() {
   const reconnectBanner = el('lan-reconnect')
   const lan = bindLan({
     venue: () => venue,
-    ready: (arena, side, format, roster, slot) => {
+    ready: (arena, side, format, roster, slot, hosting) => {
       players = roster
       lanSide = side
       lanSlot = roster.length === 4 ? slot : undefined
       lanMatch = format !== 'practice'
       view.venue(arena, false)
       start('lan')
+      // After a doubles match the host can reopen the roster.
+      el('lan-lobby').hidden = !(hosting && lanSlot !== undefined)
     },
     lobby: () => {
       if (lanSide) dialog('preferences').close()
@@ -282,6 +284,7 @@ async function boot() {
     dialog('lan-room').close()
     dialog('results').close()
     if (mode !== 'lan') {
+      el('lan-lobby').hidden = true
       lanSide = null
       lanSlot = undefined
       lanMatch = false
@@ -420,6 +423,7 @@ async function boot() {
     lan.replay()
     ;(el('again') as HTMLButtonElement).disabled = true
   }
+  el('lan-lobby').onclick = () => lan.toLobby()
   el('pause').onclick = pause
   el('resume').onclick = resume
   dialog('paused').oncancel = (e) => {

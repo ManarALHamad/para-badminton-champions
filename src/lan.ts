@@ -7,6 +7,7 @@ import {
   type MatchFrame,
 } from './matchFrame'
 import type { Shot } from './flight'
+import { difficulties, type Difficulty } from './difficulty'
 
 type Pose = { x: number; z: number; swing?: boolean }
 export type LanSide = 'blue' | 'red'
@@ -17,6 +18,7 @@ type Roster = {
   hosting: boolean
   slot: number
   seats: (Player | null)[]
+  ai?: (Difficulty | null)[]
   message?: string
 }
 
@@ -59,6 +61,7 @@ type Hooks = {
     format: LanFormat,
     players: LanPlayers,
     slot?: DoublesSlot,
+    hosting?: boolean,
   ) => void
   lobby: () => void
   peer: (pose: Pose) => void
@@ -112,9 +115,26 @@ export function bindLan(hooks: Hooks) {
       }
       updateSelection()
     }
-    row.append(button, text)
+    const ai = document.createElement('div')
+    const level = document.createElement('select')
+    const toggle = document.createElement('button')
+    ai.className = 'lan-ai'
+    level.setAttribute('aria-label', `AI level for ${seatName(slot)}`)
+    level.append(...difficulties.map((name) => new Option(name)))
+    level.value = 'Medium'
+    level.onchange = () => {
+      if (room?.ai?.[slot]) send({ type: 'ai', slot, level: level.value }, false)
+    }
+    toggle.type = 'button'
+    toggle.onclick = () =>
+      send(
+        { type: 'ai', slot, level: room?.ai?.[slot] ? null : level.value },
+        false,
+      )
+    ai.append(level, toggle)
+    row.append(button, text, ai)
     list.append(row)
-    return { button, text, row }
+    return { button, text, row, ai, level, toggle }
   })
   start.onclick = () => send({ type: 'start' }, false)
 
@@ -134,6 +154,7 @@ export function bindLan(hooks: Hooks) {
     activeSeat = false
     saveSeat()
     reconnectStatus('')
+    const newRoom = room?.code !== message.code
     room = message
     selected = -1
     updateSelection()
@@ -149,9 +170,22 @@ export function bindLan(hooks: Hooks) {
         doubles: true,
       },
     )
-    seats.forEach(({ button, text, row }, i) => {
+    seats.forEach(({ button, text, row, ai, level, toggle }, i) => {
       const player = message.seats[i]
-      const identity = `${seatName(i)} · ${player ? player.name || player.country : 'Open seat'}${i === message.slot ? ' (You)' : ''}`
+      const bot = message.ai?.[i]
+      const identity = `${seatName(i)} · ${player ? player.name || player.country : 'Open seat'}${bot ? ` · ${bot}` : ''}${i === message.slot ? ' (You)' : ''}`
+      // The host can fill an empty seat with an AI, or change or remove one.
+      ai.hidden = !message.hosting || Boolean(player && !bot)
+      // An emptied seat offers the default again; a level picked for a seat
+      // that is still empty stays picked.
+      if (bot) level.value = bot
+      else if (newRoom || row.dataset.ai) level.value = 'Medium'
+      row.dataset.ai = bot ?? ''
+      toggle.textContent = bot ? 'Remove' : 'Add AI'
+      toggle.setAttribute(
+        'aria-label',
+        bot ? `Remove AI from ${seatName(i)}` : `Add AI to ${seatName(i)}`,
+      )
       button.hidden = !message.hosting
       text.hidden = message.hosting
       button.textContent = message.hosting ? identity : ''
@@ -311,6 +345,7 @@ export function bindLan(hooks: Hooks) {
             message.format ?? 'practice',
             message.players,
             message.slot,
+            message.hosting,
           )
           break
         case 'roster':
@@ -441,5 +476,6 @@ export function bindLan(hooks: Hooks) {
         ...(aim ? { aim: { x: aim.x, z: aim.z } } : {}),
       }),
     replay: () => send({ type: 'rematch' }),
+    toLobby: () => send({ type: 'lobby' }),
   }
 }

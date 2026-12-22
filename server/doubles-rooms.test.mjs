@@ -216,6 +216,7 @@ test('only the host starts a full room, assigning every client its absolute seat
       slot,
       players,
       side: slot < 2 ? 'blue' : 'red',
+      ...(peer === host ? { hosting: true } : {}),
     })
     expect(frame(peer)).toEqual(frame(host))
   }

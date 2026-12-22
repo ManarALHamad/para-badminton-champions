@@ -3,8 +3,10 @@ import { randomBytes } from 'node:crypto'
 import { isIPv4, isIPv6 } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
 import { DoublesMatch } from '../src/doubles.ts'
+import { DoublesAi, driveAi } from '../src/doublesAi.ts'
 import { Match } from '../src/match.ts'
 import { movement } from '../src/movement.ts'
+import { isDifficulty } from '../src/difficulty.ts'
 
 const formats = new Set(['quick', 'standard', 'practice', 'free'])
 const frameRate = 30
@@ -37,6 +39,7 @@ const send = (socket, message) => {
 
 function sendRoster(room, message) {
   const seats = room.seats.map((seat) => seat?.player ?? null)
+  const ai = room.seats.map((seat) => seat?.ai ?? null)
   room.seats.forEach((seat, slot) => {
     if (!seat) return
     send(seat.socket, {
@@ -45,6 +48,7 @@ function sendRoster(room, message) {
       hosting: seat.socket === room.host,
       slot,
       seats,
+      ...(ai.some(Boolean) ? { ai } : {}),
       ...(message ? { message } : {}),
     })
   })
@@ -57,6 +61,38 @@ function swapSeats(room, { a, b }) {
   if (!first && !second) return
   room.seats[a] = second
   room.seats[b] = first
+  for (const slot of [a, b]) dressAi(room, slot)
+  sendRoster(room)
+}
+
+// AI players wear their team's colors, so they change when they switch ends.
+function dressAi(room, slot) {
+  const seat = room.seats[slot]
+  if (!seat?.ai) return
+  const { sport } = room.player
+  seat.player = {
+    ...(slot < 2 ? defaultPlayer : opponent(sport)),
+    sport,
+    name: `AI ${seat.number}`,
+  }
+}
+
+// One host-only lobby action: a level adds an AI to an empty seat or changes
+// an AI already there, and null removes it. A person's seat is never touched.
+function setAi(room, { slot, level }) {
+  if (!validSlot(slot) || (level !== null && !isDifficulty(level))) return
+  const seat = room.seats[slot]
+  if (seat ? !seat.ai : level === null) return
+  if (level === null) room.seats[slot] = null
+  else if (seat) seat.ai = level
+  else {
+    const used = room.seats.map((seat) => seat?.number)
+    room.seats[slot] = {
+      ai: level,
+      number: [1, 2, 3].find((n) => !used.includes(n)),
+    }
+    dressAi(room, slot)
+  }
   sendRoster(room)
 }
 
@@ -76,6 +112,7 @@ function sendReady(room) {
 }
 
 function sendDoublesReady(room, slot) {
+  if (room.seats[slot].ai) return
   send(room.seats[slot].socket, {
     type: 'ready',
     venue: room.venue,
@@ -83,12 +120,14 @@ function sendDoublesReady(room, slot) {
     players: room.seats.map((seat) => seat.player),
     slot,
     side: slot < 2 ? 'blue' : 'red',
+    ...(room.seats[slot].socket === room.host ? { hosting: true } : {}),
   })
 }
 
 const connected = (socket) => socket.readyState === WebSocket.OPEN
-const missingSeat = (room) =>
-  room.seats.find(({ socket }) => !connected(socket))
+// AI seats have no socket and are always present.
+const present = (seat) => Boolean(seat.ai) || connected(seat.socket)
+const missingSeat = (room) => room.seats.find((seat) => !present(seat))
 const timedOut = (seat, now) =>
   seat.lostAt !== undefined && now >= seat.lostAt + reconnectGrace
 
@@ -176,7 +215,7 @@ function scheduleExpiry(room, expire) {
   clearTimeout(game.reconnectTimer)
   const now = performance.now()
   const deadlines = room.seats
-    .filter(({ socket }) => !connected(socket))
+    .filter((seat) => !present(seat))
     .map((seat) => (seat.lostAt ??= now) + reconnectGrace)
   if (!deadlines.length) {
     if (game.reconnectDeadline) game.previous = now
@@ -201,6 +240,7 @@ function stopGame(room) {
 // busy. A seat that stops answering is treated as dropped (reconnect grace).
 function checkLiveness(room, now) {
   for (const { socket } of room.seats) {
+    if (!socket) continue
     // A close handshake whose peer vanished can sit in CLOSING for 30 s: the
     // seat is gone but no close event has run, so nobody is told to wait.
     if (socket.readyState === WebSocket.CLOSING) {
@@ -235,11 +275,12 @@ async function startGame(room, ready = false) {
     // A close, rejoin or shutdown may replace this game during WASM init.
     if (room.game !== game) return rig.dispose()
     game.rig = rig
-    const sockets = doubles
-      ? room.seats.map((seat) => seat?.socket)
-      : [room.host, room.guest]
-    if (sockets.some((socket) => socket?.readyState !== WebSocket.OPEN))
-      return stopGame(room)
+    const complete = doubles
+      ? room.seats.every((seat) => seat && present(seat))
+      : [room.host, room.guest].every(
+          (socket) => socket?.readyState === WebSocket.OPEN,
+        )
+    if (!complete) return stopGame(room)
     const match = doubles
       ? new DoublesMatch(rig, room.format, room.player.sport)
       : new Match(
@@ -257,6 +298,12 @@ async function startGame(room, ready = false) {
     // Free movement has no scoring limit: points keep counting and nothing ends the game.
     if (!doubles && room.format === 'free') match.score.endless = true
     game.match = match
+    if (doubles)
+      game.bots = room.seats.map((seat, slot) =>
+        seat.ai
+          ? new DoublesAi(slot, seat.ai, Math.random, room.player.sport)
+          : null,
+      )
     if (ready) sendReady(room)
     sendFrame(room, match)
 
@@ -280,8 +327,10 @@ async function startGame(room, ready = false) {
       const inputs = game.inputs.map((input) =>
         now < input.until ? input : neutral,
       )
-      if (doubles) match.step(seconds, inputs)
-      else {
+      if (doubles) {
+        driveAi(match, game.bots, inputs)
+        match.step(seconds, inputs)
+      } else {
         const [host, guest] = inputs
         match.step(seconds, host.x, host.z, assist, guest)
       }
@@ -316,9 +365,17 @@ function handleGameMessage(room, socket, data, now) {
   if (slot < 0) return
   const side = doubles ? Math.floor(slot / 2) : slot
   if (match.phase === 'Result') {
+    // Back to the roster with everyone still seated, e.g. to change AI levels.
+    if (doubles && data.type === 'lobby' && socket === room.host) {
+      stopGame(room)
+      return sendRoster(room)
+    }
     if (data.type !== 'rematch' || game.votes.has(slot)) return
     game.votes.add(slot)
-    if (game.votes.size === game.inputs.length) void startGame(room)
+    const voters = doubles
+      ? room.seats.filter((seat) => !seat.ai).length
+      : game.inputs.length
+    if (game.votes.size === voters) void startGame(room)
     else send(socket, { type: 'rematch', waiting: true })
     return
   }
@@ -425,13 +482,13 @@ export function lanRooms(options = {}) {
       if (room.host === departed || !connected(room.host)) {
         rooms.delete(room.code)
         for (const seat of room.seats) {
-          if (!seat || seat.socket === departed) continue
+          if (!seat?.socket || seat.socket === departed) continue
           send(seat.socket, { type: 'ended' })
           seat.socket.close(1000)
         }
       } else {
         room.seats = room.seats.map((seat) =>
-          !seat || seat.socket === departed || !connected(seat.socket)
+          !seat || seat.socket === departed || !present(seat)
             ? null
             : seat,
         )
@@ -442,7 +499,7 @@ export function lanRooms(options = {}) {
     function expireSeats(room) {
       const now = performance.now()
       const expired = room.seats.find(
-        (seat) => !connected(seat.socket) && timedOut(seat, now),
+        (seat) => !present(seat) && timedOut(seat, now),
       )
       if (expired) leaveDoubles(room, expired.socket)
       else if (room.game) scheduleExpiry(room, () => expireSeats(room))
@@ -501,12 +558,9 @@ export function lanRooms(options = {}) {
           if (room.seats && !room.game) {
             if (room.host !== socket) return
             if (data.type === 'swap') swapSeats(room, data)
+            if (data.type === 'ai') setAi(room, data)
             if (data.type === 'start') {
-              if (
-                room.seats.some(
-                  (seat) => seat?.socket.readyState !== WebSocket.OPEN,
-                )
-              )
+              if (room.seats.some((seat) => !seat || !present(seat)))
                 return fail('Fill all four seats before starting.')
               void startGame(room, true)
             }
