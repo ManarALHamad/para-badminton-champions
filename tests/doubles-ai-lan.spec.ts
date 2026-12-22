@@ -340,3 +340,69 @@ test('a swap selection is dropped when that person leaves, and a half-typed name
     for (const { page } of [host, first, second]) await page.close()
   }
 })
+
+test('the Doubles waiting room fits every screen without scrolling', async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(120000)
+  const host = await player(browser, 'Abdulrahman Al-Kha')
+  const guest = await player(browser, 'Guest')
+  try {
+    const code = await hostRoom(host.page)
+    await join(guest.page, code)
+    await addAi(host.page, 'Red 1', 'Medium')
+    for (const [width, height] of [
+      [1920, 950],
+      [1366, 650],
+      [1024, 768],
+      [960, 600],
+      [768, 1024],
+      [932, 430],
+      [844, 390],
+      [844, 340],
+      [667, 375],
+      [667, 325],
+      [600, 900],
+      [568, 320],
+      [430, 932],
+      [390, 844],
+      [390, 664],
+      [375, 667],
+      [360, 640],
+      [320, 568],
+    ])
+      for (const { page } of [host, guest]) {
+        await page.setViewportSize({ width, height })
+        const box = await page.locator('#lan-room').evaluate((el) => {
+          const outside = [...el.querySelectorAll('button, select, input')]
+            .filter((node) => node.getClientRects().length)
+            .filter((node) => {
+              const r = node.getBoundingClientRect()
+              return (
+                r.top < 0 ||
+                r.left < 0 ||
+                r.bottom > innerHeight ||
+                r.right > innerWidth ||
+                r.height < 44 ||
+                node.scrollWidth > node.clientWidth + 1
+              )
+            })
+          return {
+            scrolls: el.scrollHeight > el.clientHeight + 1,
+            overflows: el.scrollWidth > el.clientWidth + 1,
+            outside: outside.map((node) => node.id || node.textContent),
+          }
+        })
+        const who = page === host.page ? 'host' : 'guest'
+        await page.screenshot({
+          path: testInfo.outputPath(`${width}x${height}-${who}.png`),
+        })
+        expect
+          .soft(box, `${who} at ${width}x${height}`)
+          .toEqual({ scrolls: false, overflows: false, outside: [] })
+      }
+  } finally {
+    await host.page.close()
+    await guest.page.close()
+  }
+})

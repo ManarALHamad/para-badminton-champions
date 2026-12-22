@@ -100,6 +100,25 @@ export function bindLan(hooks: Hooks) {
   let paired = false
   let room: Roster | undefined
   let selected = -1
+  // Reads "Blue 1 · Name" as text; the seat is shown as a small tag above.
+  function seatLabel(
+    node: HTMLElement,
+    slot: number,
+    name: string,
+    level = '',
+  ) {
+    const [tag, dot, who, ai] = ['tag', 'dot', 'who', 'level'].map((part) => {
+      const span = document.createElement('span')
+      span.className = `seat-${part}`
+      return span
+    })
+    tag.textContent = seatName(slot)
+    dot.textContent = ' · '
+    who.textContent = name
+    ai.textContent = level && ` · ${level}`
+    who.append(ai)
+    node.replaceChildren(tag, dot, who)
+  }
   const seats = Array.from({ length: 4 }, (_, slot) => {
     const row = document.createElement('li')
     const button = document.createElement('button')
@@ -231,7 +250,7 @@ export function bindLan(hooks: Hooks) {
     seats.forEach(({ button, text, row, ai, level, toggle }, i) => {
       const player = message.seats[i]
       const bot = message.ai?.[i]
-      const identity = `${seatName(i)} · ${player ? player.name || 'Player' : 'Open seat'}${bot ? ` · ${bot}` : ''}${i === message.slot ? ' (You)' : ''}`
+      const name = `${player ? player.name || 'Player' : 'Open seat'}${i === message.slot ? ' (You)' : ''}`
       // The host can fill an empty seat with an AI, or change or remove one.
       ai.hidden = !message.hosting || Boolean(player && !bot)
       // An emptied seat offers the default again; a level picked for a seat
@@ -246,8 +265,9 @@ export function bindLan(hooks: Hooks) {
       )
       button.hidden = !message.hosting
       text.hidden = message.hosting
-      button.textContent = message.hosting ? identity : ''
-      text.textContent = message.hosting ? '' : identity
+      button.replaceChildren()
+      text.replaceChildren()
+      seatLabel(message.hosting ? button : text, i, name, bot ?? '')
       row.dataset.occupied = String(Boolean(player))
     })
     swapHint.hidden = start.hidden = !message.hosting
@@ -266,6 +286,7 @@ export function bindLan(hooks: Hooks) {
       : hosting
         ? 'Host a LAN room'
         : 'LAN Multiplayer'
+    lobby.classList.toggle('doubles-room', doubles)
     choices.hidden = hosting || doubles
     roster.hidden = !doubles
     invite.hidden = !roomCode

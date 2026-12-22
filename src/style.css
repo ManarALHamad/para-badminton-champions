@@ -404,13 +404,32 @@ dialog :is(select, input):focus-visible {
   max-height: 92dvh;
   overflow-y: auto;
 }
+#lan-title {
+  margin-bottom: 14px;
+}
+#lan-room.doubles-room {
+  width: min(860px, 94vw);
+  padding: clamp(18px, 4vw, 34px);
+}
+.doubles-room #lan-invite {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 10px 20px;
+}
+.doubles-room #lan-invite p {
+  margin: 0;
+}
+.doubles-room #lan-code {
+  font-size: 30px;
+}
 #lan-roster {
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 .lan-teams {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 14px;
 }
 .team-blue {
   --team-color: #8ac9ff;
@@ -420,87 +439,113 @@ dialog :is(select, input):focus-visible {
 }
 .lan-team {
   min-width: 0;
-  padding: 6px;
+  padding: 12px;
   border: 1px solid #7892b65c;
   border-top: 3px solid var(--team-color);
-  border-radius: 9px;
+  border-radius: 12px;
   background: #081632bd;
 }
 .lan-team h3 {
-  margin: 2px 0 7px;
+  margin: 0 0 10px;
   color: var(--team-color);
-  font-size: 14px;
+  font-size: 16px;
 }
 .lan-team ol {
   margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
-.lan-team li > * {
+/* One row per seat: who sits there, then the host's AI controls. */
+.lan-team li {
+  display: flex;
+  gap: 8px;
+}
+.lan-team li > :is(button, span) {
+  flex: 1;
   display: grid;
-  align-items: center;
+  grid-template-columns: 100%;
+  align-content: center;
+  justify-content: start;
+  gap: 3px;
   box-sizing: border-box;
+  min-width: 0;
   height: auto;
-  min-height: 44px;
+  min-height: 56px;
   margin: 0;
-  padding: 5px;
-  font-size: 12px;
+  padding: 8px 12px;
+  text-align: left;
   line-height: 1.2;
+  border-radius: 10px;
+}
+.lan-team li > span {
+  background: #ffffff0d;
+}
+.seat-tag {
+  color: var(--team-color);
+  font-size: 12px;
+  font-weight: 700;
+}
+.seat-dot,
+/* The host's picker beside it already shows the level. */
+.lan-team button .seat-level {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.seat-who {
+  max-width: 100%;
+  font-size: 15px;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
-.lan-team li[data-occupied='false'] > * {
+.lan-team li[data-occupied='false'] .seat-who {
   color: #c1cde0;
+  font-weight: 400;
 }
 .lan-team button[aria-pressed='true'] {
   box-shadow: inset 0 0 0 2px var(--lime);
 }
-.lan-team li > .lan-ai {
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px;
-  padding: 4px 0 0;
-}
-.lan-ai[hidden] {
-  display: none !important;
+.lan-ai {
+  display: flex;
+  flex: none;
+  gap: 8px;
 }
 dialog .lan-ai > * {
   box-sizing: border-box;
-  width: 100%;
+  width: auto;
   max-width: none;
   height: auto;
-  min-width: 0;
-  min-height: 44px;
+  min-height: 56px;
   margin: 0;
-  padding: 4px;
-  font-size: 12px;
+  padding: 4px 8px;
+  font-size: 14px;
 }
 dialog .lan-ai > select {
-  padding: 4px 0;
+  width: 96px;
 }
-@media (max-width: 480px) {
-  dialog .lan-ai > * {
-    padding: 4px 2px;
-    font-size: 11px;
-  }
+dialog .lan-ai > button {
+  width: 78px;
 }
 #lan-name-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 6px;
-  margin-top: 10px;
+  gap: 6px 8px;
 }
 #lan-name-form label {
   grid-column: 1 / -1;
   min-height: 0;
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
 }
 #lan-name-form > :is(input, button) {
   box-sizing: border-box;
   width: 100%;
-  min-height: 44px;
+  height: 50px;
   margin: 0;
+}
+#lan-name-form > button {
+  padding: 0 22px;
 }
 #lan-name-error {
   grid-column: 1 / -1;
@@ -509,7 +554,7 @@ dialog .lan-ai > select {
   font-size: 13px;
 }
 #lan-name {
-  padding: 0 12px;
+  padding: 0 14px;
   border: 1px solid #b4cfff4a;
   border-radius: 10px;
   background: #081632bd;
@@ -518,8 +563,184 @@ dialog .lan-ai > select {
   font-size: 16px;
 }
 #lan-swap-hint {
-  margin: 8px 0 0;
-  font-size: 13px;
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+#lan-name-form,
+#lan-start {
+  margin-top: 18px;
+}
+#lan-start:disabled {
+  opacity: 0.4;
+}
+/* The whole waiting room fits the screen without scrolling. */
+#lan-room.doubles-room[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 16px;
+}
+.doubles-room #lan-title,
+.doubles-room #lan-invite {
+  margin: 0 0 14px;
+}
+.doubles-room #lan-roster {
+  grid-column: 1 / -1;
+}
+.doubles-room #lan-status {
+  margin: 0;
+}
+.doubles-room #lan-back {
+  width: auto;
+  margin: 0;
+  padding: 0 22px;
+}
+@media (min-width: 560px) {
+  .doubles-room #lan-roster {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+    align-items: end;
+  }
+  .doubles-room :is(.lan-teams, #lan-swap-hint) {
+    grid-column: 1 / -1;
+  }
+  .lan-teams {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 559px), (max-height: 560px) {
+  #lan-room.doubles-room {
+    width: calc(100vw - 16px);
+    max-width: 860px;
+    max-height: calc(100dvh - 8px);
+    padding: 12px;
+  }
+  .doubles-room #lan-title {
+    margin-bottom: 8px;
+    font-size: 26px;
+  }
+  .doubles-room #lan-invite {
+    margin-bottom: 8px;
+    gap: 10px;
+    padding: 5px 12px;
+  }
+  .doubles-room #lan-invite p {
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+  .doubles-room #lan-code {
+    font-size: 22px;
+  }
+  #lan-roster {
+    margin-bottom: 8px;
+  }
+  .lan-teams {
+    gap: 8px;
+  }
+  .lan-team {
+    padding: 6px 8px 8px;
+  }
+  .lan-team h3 {
+    margin-bottom: 4px;
+    font-size: 14px;
+  }
+  .lan-team ol {
+    gap: 6px;
+  }
+  .lan-team li,
+  .lan-ai {
+    gap: 6px;
+  }
+  .lan-team li > :is(button, span),
+  dialog .lan-ai > * {
+    min-height: 44px;
+  }
+  .lan-team li > :is(button, span) {
+    gap: 1px;
+    padding: 4px 10px;
+  }
+  .seat-tag {
+    font-size: 11px;
+  }
+  #lan-swap-hint {
+    margin-top: 6px;
+    font-size: 12px;
+  }
+  #lan-name-form,
+  #lan-start {
+    margin-top: 8px;
+  }
+  /* The placeholder still says what the field is for. */
+  #lan-name-form label {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  #lan-name-form > :is(input, button),
+  .doubles-room :is(#lan-start, #lan-back) {
+    height: 44px;
+  }
+  .doubles-room #lan-status {
+    font-size: 14px;
+    line-height: 1.25;
+  }
+}
+/* A phone held sideways, minus the browser bar. */
+@media (max-height: 360px) {
+  #lan-room.doubles-room {
+    padding: 8px 12px;
+  }
+  .doubles-room #lan-title {
+    margin-bottom: 4px;
+    font-size: 22px;
+  }
+  .doubles-room #lan-invite {
+    margin-bottom: 4px;
+    padding: 2px 10px;
+  }
+  .doubles-room #lan-swap-hint {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  .doubles-room #lan-title {
+    font-size: 22px;
+  }
+  .doubles-room #lan-invite,
+  .doubles-room #lan-roster {
+    margin-bottom: 6px;
+  }
+  .doubles-room #lan-swap-hint {
+    margin-top: 4px;
+  }
+  .doubles-room :is(#lan-name-form, #lan-start) {
+    margin-top: 6px;
+  }
+}
+@media (max-width: 359px), (min-width: 560px) and (max-width: 639px) {
+  .doubles-room #lan-invite p {
+    display: none;
+  }
+  .lan-team li > :is(button, span) {
+    padding: 4px 6px;
+  }
+  .seat-who {
+    font-size: 13px;
+  }
+  #lan-name {
+    padding: 0 8px;
+  }
+  #lan-name-form > button {
+    padding: 0 12px;
+  }
+  dialog .lan-ai > select {
+    width: 84px;
+    padding: 4px;
+  }
+  dialog .lan-ai > button {
+    width: 70px;
+    padding: 4px;
+  }
 }
 #court-labels {
   position: fixed;
