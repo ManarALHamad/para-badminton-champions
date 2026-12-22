@@ -241,8 +241,15 @@ export function createView(canvas: HTMLCanvasElement) {
           const slot = doubles.order[i]
           badge.className = slot < 2 ? 'team-blue' : 'team-red'
           badge.classList.toggle('local-athlete', i === 0)
-          badge.textContent =
-            seatName(slot) + (i === 0 ? ' · You' : i === 2 ? ' · Partner' : '')
+          // Isolated, so a right-to-left name cannot reorder the tag after it.
+          const name = document.createElement('bdi')
+          name.textContent =
+            [first, second, doubles.partner, doubles.other][i].name ||
+            seatName(slot)
+          badge.replaceChildren(
+            name,
+            i === 0 ? ' · You' : i === 2 ? ' · Partner' : '',
+          )
         })
       } else if (extras) {
         extras.forEach(release)

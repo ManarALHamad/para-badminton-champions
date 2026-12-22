@@ -200,6 +200,19 @@
             <ol id="lan-red-seats"></ol>
           </section>
         </div>
+        <form id="lan-name-form">
+          <label for="lan-name">Your name</label>
+          <input
+            id="lan-name"
+            type="text"
+            maxlength="18"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Add your name"
+          />
+          <button>Save</button>
+          <p id="lan-name-error" role="alert" hidden></p>
+        </form>
         <p id="lan-swap-hint" hidden>Choose two seats to swap players.</p>
         <button id="lan-start" class="primary" hidden disabled>
           Start match

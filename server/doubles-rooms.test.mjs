@@ -623,3 +623,60 @@ test('a doubles rematch starts only after four distinct votes at the result', as
   )
   expect(frame(host)).toEqual(frame(three))
 })
+
+test('anyone seated can rename themselves while waiting, and only then', async () => {
+  const { host, code } = await hostRoom()
+  const one = await join(code, 'One', 1)
+  host.send({ type: 'swap', a: 1, b: 3 })
+  await flush(host)
+  one.send({ type: 'rename', name: '  Noor نور ' })
+  await flush(one)
+  await flush(host)
+  for (const peer of [host, one])
+    expect(names(peer)).toEqual(['Host', null, null, 'Noor نور'])
+  // Only the name changes, and a request cannot name someone else's seat.
+  expect(host.last('roster').seats[3]).toEqual(player('Noor نور'))
+  one.send({ type: 'rename', name: 'Mine', slot: 0, a: 0 })
+  await flush(one)
+  await flush(host)
+  expect(names(host)).toEqual(['Host', null, null, 'Mine'])
+
+  const rosters = () =>
+    host.messages.filter(({ type }) => type === 'roster').length
+  const before = rosters()
+  const errors = () => one.messages.filter(({ type }) => type === 'error')
+  for (const name of ['<b>x</b>', 'x'.repeat(19), 7, null, undefined, {}]) {
+    const count = errors().length
+    one.send({ type: 'rename', name })
+    await flush(one)
+    expect(errors()).toHaveLength(count + 1)
+    expect(errors().at(-1).message).toContain('Use letters')
+  }
+  // Saving the same name again tells nobody anything new.
+  one.send({ type: 'rename', name: 'Mine' })
+  await flush(one)
+  await flush(host)
+  expect(rosters()).toBe(before)
+
+  // A cleared name is allowed; screens fall back to a generic one.
+  one.send({ type: 'rename', name: '' })
+  await flush(one)
+  expect(names(one)[3]).toBe('')
+  one.send({ type: 'rename', name: 'Final' })
+  await flush(one)
+
+  const two = await join(code, 'Two', 1)
+  await join(code, 'Three', 2)
+  host.send({ type: 'start' })
+  await vi.waitFor(() => expect(frame(one)?.phase).toBe('Countdown'))
+  expect(one.last('ready').players[3].name).toBe('Final')
+  await flush(host)
+  const during = rosters()
+  one.send({ type: 'rename', name: 'Late' })
+  await flush(one)
+  await flush(host)
+  expect(rosters()).toBe(during)
+  two.send({ type: 'leave' })
+  await vi.waitFor(() => expect(names(host)[1]).toBeNull())
+  expect(names(host)[3]).toBe('Final')
+})

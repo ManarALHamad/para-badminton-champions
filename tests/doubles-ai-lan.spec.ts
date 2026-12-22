@@ -29,13 +29,20 @@ async function player(browser: Browser, name: string, touch = false) {
     },
     { ...defaultPlayer, name },
   )
-  const wire = { latest: undefined as MatchFrame | undefined }
-  page.on('websocket', (socket) =>
+  const wire = {
+    latest: undefined as MatchFrame | undefined,
+    renames: [] as string[],
+  }
+  page.on('websocket', (socket) => {
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload))
+      if (message.type === 'rename') wire.renames.push(message.name)
+    })
     socket.on('framereceived', ({ payload }) => {
       const message = JSON.parse(String(payload))
       if (message.type === 'frame') wire.latest = message.frame
-    }),
-  )
+    })
+  })
   return { page, wire }
 }
 
@@ -196,5 +203,140 @@ test('two people play with AI on both teams; guests see AI but cannot manage it'
   } finally {
     await host.page.close()
     await guest.page.close()
+  }
+})
+
+test('names can be edited while waiting and show on every court', async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(120000)
+  const host = await player(browser, 'Host')
+  const guest = await player(browser, '', true)
+  const long = 'Abdulrahman Al-Kha'
+  try {
+    const code = await hostRoom(host.page)
+    await join(guest.page, code)
+    await expect(host.page.locator('#lan-roster')).toContainText(
+      'Blue 2 · Player',
+    )
+    const name = guest.page.getByLabel('Your name')
+    await expect(name).toHaveValue('')
+
+    // A rename by someone else leaves the host's swap and typing alone.
+    await host.page.getByRole('button', { name: /Blue 1 · Host/ }).click()
+    await host.page.getByLabel('Your name').fill('Sayed')
+    await name.fill('<Noor>')
+    await guest.page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(guest.page.getByRole('alert')).toContainText('Use letters')
+    await name.fill(long)
+    await expect(guest.page.getByRole('alert')).toBeHidden()
+    await name.press('Enter')
+    await expect(host.page.locator('#lan-roster')).toContainText(
+      `Blue 2 · ${long}`,
+    )
+    await expect(guest.page.locator('#lan-roster')).toContainText(
+      `Blue 2 · ${long} (You)`,
+    )
+    expect(guest.wire.renames).toEqual([long])
+    await expect(host.page.getByLabel('Your name')).toHaveValue('Sayed')
+    await expect(
+      host.page.getByRole('button', { name: /Blue 1 · Host/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await guest.page.screenshot({ path: testInfo.outputPath('rename.png') })
+
+    // Leaving the field is enough; Save was never pressed here.
+    await addAi(host.page, 'Red 1', 'Easy')
+    await expect(guest.page.locator('#lan-roster')).toContainText(
+      'Blue 1 · Sayed',
+    )
+    await addAi(host.page, 'Red 2', 'Easy')
+    await host.page.locator('#lan-start').click()
+    for (const [page, own, partner] of [
+      [host.page, 'Sayed', long],
+      [guest.page, long, 'Sayed'],
+    ] as const) {
+      const labels = page.locator('#court-labels > span')
+      await expect(labels.filter({ visible: true })).toHaveCount(4, {
+        timeout: 15000,
+      })
+      await expect(labels).toHaveText([
+        `${own} · You`,
+        'AI 1',
+        `${partner} · Partner`,
+        'AI 2',
+      ])
+      const boxes = await labels.evaluateAll((all) =>
+        all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect),
+      )
+      for (const [i, a] of boxes.entries())
+        for (const b of boxes.slice(i + 1))
+          expect(
+            a.right <= b.left + 1 ||
+              b.right <= a.left + 1 ||
+              a.bottom <= b.top + 1 ||
+              b.bottom <= a.top + 1,
+          ).toBe(true)
+      await expect(page.locator('#mode')).toContainText(`${own} / ${partner}`)
+    }
+    await guest.page.screenshot({ path: testInfo.outputPath('court.png') })
+    await host.page.screenshot({ path: testInfo.outputPath('court-wide.png') })
+
+    // Saved to the player's own profile for next time.
+    const saved = await guest.page.evaluate(
+      () => JSON.parse(localStorage.getItem('pbc.profile.v1')!).player.name,
+    )
+    expect(saved).toBe(long)
+  } finally {
+    await host.page.close()
+    await guest.page.close()
+  }
+})
+
+test('a swap selection is dropped when that person leaves, and a half-typed name survives the match', async ({
+  browser,
+}) => {
+  test.setTimeout(120000)
+  const host = await player(browser, 'Host')
+  const first = await player(browser, 'First')
+  const second = await player(browser, 'Second')
+  try {
+    const code = await hostRoom(host.page)
+    await join(first.page, code)
+    const seat = (name: RegExp) => host.page.getByRole('button', { name })
+    await seat(/Blue 2 · First/).click()
+    await expect(seat(/Blue 2 · First/)).toHaveAttribute('aria-pressed', 'true')
+    await first.page.locator('#lan-back').click()
+    await expect(seat(/Blue 2 · Open seat/)).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+    await join(second.page, code)
+    await expect(seat(/Blue 2 · Second/)).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+
+    await addAi(host.page, 'Red 1', 'Easy')
+    await addAi(host.page, 'Red 2', 'Easy')
+    const typing = second.page.getByLabel('Your name')
+    await typing.fill('Half typed')
+    await host.page.locator('#lan-start').click()
+    await expect(
+      second.page.locator('#court-labels .local-athlete'),
+    ).toHaveText('Second · You', { timeout: 15000 })
+    // Not saved, so neither the room nor the profile has it yet.
+    const saved = () =>
+      second.page.evaluate(
+        () => JSON.parse(localStorage.getItem('pbc.profile.v1')!).player.name,
+      )
+    expect(await saved()).toBe('Second')
+    await playOut(host.page, () => host.wire.latest)
+    await host.page.locator('#lan-lobby').click()
+    await expect(typing).toHaveValue('Half typed')
+    await second.page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(seat(/Blue 2 · Half typed/)).toBeVisible()
+    expect(await saved()).toBe('Half typed')
+  } finally {
+    for (const { page } of [host, first, second]) await page.close()
   }
 })

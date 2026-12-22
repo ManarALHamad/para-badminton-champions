@@ -153,7 +153,7 @@ test('four doubles clients swap, play with touch, rematch and refill a dropped s
           timeout: 15000,
         })
         await expect(labels.locator('.local-athlete')).toHaveText(
-          `${i < 2 ? 'Blue' : 'Red'} ${(i % 2) + 1} · You`,
+          `${['Host', 'Sky', 'River', 'Touch'][i]} · You`,
         )
         await expect(labels.getByText(/Partner/)).toBeVisible()
       }),
@@ -165,7 +165,7 @@ test('four doubles clients swap, play with touch, rematch and refill a dropped s
     }
     for (const page of pages) {
       await expect(page.locator('#court-labels .serving-athlete')).toHaveText(
-        /Blue 1/,
+        /^Host/,
       )
     }
     await blue2.bringToFront()
@@ -189,8 +189,8 @@ test('four doubles clients swap, play with touch, rematch and refill a dropped s
     await touch.bringToFront()
     const initial = hostWire.latest!.rig.chairs[3].x
     const remoteBadge = blue1
-      .locator('#court-labels')
-      .getByText('Red 2', { exact: true })
+      .locator('#court-labels > span')
+      .filter({ hasText: /^Touch$/ })
     const initialBadge = await remoteBadge.evaluate(
       (node) => node.style.transform,
     )
@@ -309,7 +309,7 @@ test('four doubles clients swap, play with touch, rematch and refill a dropped s
       await start.click()
       await expect(refill.locator('#mode')).toContainText('Red (You)')
       await expect(refill.locator('#court-labels .local-athlete')).toHaveText(
-        'Red 2 · You',
+        'New · You',
       )
       expect(hostWire.opens).toBe(1)
       await blue1.locator('#pause').click()
@@ -419,7 +419,7 @@ for (const kind of ['guest reload', 'transport loss in the same tab']) {
       allowReturn()
       await expect(waiting).toBeHidden()
       await expect(guest.locator('#court-labels .local-athlete')).toHaveText(
-        'Blue 2 · You',
+        'Sky · You',
       )
       await expect
         .poll(() => guestWire.latest?.time)

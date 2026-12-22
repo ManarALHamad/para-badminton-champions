@@ -118,6 +118,8 @@ export function matchView(
 ) {
   let extras: [Athlete, Athlete] | undefined
   const labelPosition = new T.Vector3()
+  // Names vary in length; measure a label once per text, not every frame.
+  const labelSizes = badges.map(() => ({ text: '', width: 0 }))
   const group = new T.Group(),
     shuttle = bird()
   scene.add(group)
@@ -343,7 +345,7 @@ export function matchView(
     camera.lookAt(offset + track * 0.25, 1.24, 2.12)
     if (doubles) {
       camera.updateMatrixWorld()
-      const placed: { x: number; y: number }[] = []
+      const placed: { x: number; y: number; width: number }[] = []
       ;[local, remote, ...doubles].forEach((a, i) => {
         const badge = badges[i]
         labelPosition.copy(a.root.position)
@@ -351,10 +353,18 @@ export function matchView(
         labelPosition.project(camera)
         const x = ((labelPosition.x + 1) * innerWidth) / 2
         let y = ((1 - labelPosition.y) * innerHeight) / 2
-        const near = (p: { x: number; y: number }) =>
-          Math.abs(p.x - x) < 91 && Math.abs(p.y - y) < 20
+        const size = labelSizes[i]
+        if (!size.width || size.text !== badge.textContent) {
+          badge.hidden = false
+          size.text = badge.textContent!
+          size.width = badge.offsetWidth
+        }
+        // The extra 16 px leaves room for the serving dot.
+        const near = (p: (typeof placed)[number]) =>
+          Math.abs(p.x - x) < (p.width + size.width) / 2 + 16 &&
+          Math.abs(p.y - y) < 20
         while (placed.some(near)) y -= 20
-        placed.push({ x, y })
+        placed.push({ x, y, width: size.width })
         badge.hidden = x < 0 || x > innerWidth || y < 0 || labelPosition.z > 1
         badge.classList.toggle('serving-athlete', ready && i === strikerIndex)
         badge.style.transform = `translate(${x}px,${y}px) translate(-50%, -100%)`

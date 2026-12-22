@@ -1,5 +1,5 @@
-import { profile } from './local'
-import type { Player } from './profile'
+import { profile, storeProfile } from './local'
+import { nameRules, parsePlayer, type Player } from './profile'
 import {
   seatName,
   type DoublesSlot,
@@ -68,6 +68,7 @@ type Hooks = {
   frame: (frame: MatchFrame) => void
   reconnecting: (message: string) => void
   rematch: () => void
+  renamed: () => void
 }
 
 const unit = (n: number) => Math.max(-1, Math.min(1, n))
@@ -137,6 +138,44 @@ export function bindLan(hooks: Hooks) {
     return { button, text, row, ai, level, toggle }
   })
   start.onclick = () => send({ type: 'start' }, false)
+  const nameInput = get('lan-name') as HTMLInputElement
+  const nameError = get('lan-name-error')
+  // Sent to the server but not yet shown in a roster.
+  let pendingName: string | undefined
+  // Typed but not saved when the host started the match.
+  let draftName: string | undefined
+  function showNameError(message = '') {
+    nameError.textContent = message
+    nameError.hidden = !message
+  }
+  function keepName(name: string) {
+    pendingName = undefined
+    if (profile.player.name === name) return
+    storeProfile({ ...profile.player, name })
+    hooks.renamed()
+  }
+  // Saves on Enter, the Save button, or leaving the field.
+  function saveName() {
+    const current = room?.seats[room.slot]
+    if (!current || paired) return
+    const player = parsePlayer({ ...current, name: nameInput.value })
+    if (!player) return showNameError(nameRules)
+    showNameError()
+    const { name } = player
+    nameInput.value = name
+    if (name === (pendingName ?? current.name)) {
+      if (pendingName === undefined) keepName(name)
+      return
+    }
+    // The profile follows once the roster confirms it, so the two never differ.
+    if (send({ type: 'rename', name }, false, true)) pendingName = name
+  }
+  nameInput.oninput = () => showNameError()
+  nameInput.onchange = saveName
+  get('lan-name-form').onsubmit = (e) => {
+    e.preventDefault()
+    saveName()
+  }
 
   function updateSelection() {
     seats.forEach(({ button }, i) =>
@@ -149,14 +188,33 @@ export function bindLan(hooks: Hooks) {
   }
 
   function showRoster(message: Roster) {
+    const newRoom = paired || room?.code !== message.code
     if (paired) hooks.lobby()
     paired = false
     activeSeat = false
     saveSeat()
     reconnectStatus('')
-    const newRoom = room?.code !== message.code
+    // Someone joining elsewhere or renaming must not cancel a swap in progress,
+    // but a seat that empties or fills now holds someone else.
+    if (
+      newRoom ||
+      (selected >= 0 &&
+        Boolean(room?.seats[selected]) !== Boolean(message.seats[selected]))
+    )
+      selected = -1
     room = message
-    selected = -1
+    const ownName = message.seats[message.slot]?.name ?? ''
+    if (ownName === pendingName) keepName(ownName)
+    if (newRoom) {
+      nameInput.value = draftName ?? ownName
+      draftName = undefined
+      showNameError()
+    } else if (
+      document.activeElement !== nameInput &&
+      pendingName === undefined &&
+      nameError.hidden
+    )
+      nameInput.value = ownName
     updateSelection()
     const filled = message.seats.filter(Boolean).length
     show(
@@ -173,7 +231,7 @@ export function bindLan(hooks: Hooks) {
     seats.forEach(({ button, text, row, ai, level, toggle }, i) => {
       const player = message.seats[i]
       const bot = message.ai?.[i]
-      const identity = `${seatName(i)} · ${player ? player.name || player.country : 'Open seat'}${bot ? ` · ${bot}` : ''}${i === message.slot ? ' (You)' : ''}`
+      const identity = `${seatName(i)} · ${player ? player.name || 'Player' : 'Open seat'}${bot ? ` · ${bot}` : ''}${i === message.slot ? ' (You)' : ''}`
       // The host can fill an empty seat with an AI, or change or remove one.
       ai.hidden = !message.hosting || Boolean(player && !bot)
       // An emptied seat offers the default again; a level picked for a seat
@@ -247,6 +305,7 @@ export function bindLan(hooks: Hooks) {
     paired = false
     room = undefined
     selected = -1
+    pendingName = draftName = undefined
     if (leave) {
       // The seat key lets the server release the seat even mid-reconnect,
       // before this connection was bound to the room again.
@@ -337,6 +396,9 @@ export function bindLan(hooks: Hooks) {
           }
           // A transport retry keeps the existing court, camera and match HUD.
           if (paired && resuming) break
+          if (room && document.activeElement === nameInput)
+            draftName = nameInput.value
+          pendingName = undefined
           paired = true
           lobby.close()
           hooks.ready(
@@ -448,14 +510,17 @@ export function bindLan(hooks: Hooks) {
     resumeSeat()
   }, 1000)
 
-  function send(message: object, match = true) {
+  function send(message: object, match = true, guests = false) {
     if (
-      (match ? paired : room?.hosting && !paired) &&
+      (match ? paired : room && !paired && (guests || room.hosting)) &&
       !reconnecting &&
       socket?.readyState === WebSocket.OPEN &&
       socket.bufferedAmount < 4096
-    )
+    ) {
       socket.send(JSON.stringify(message))
+      return true
+    }
+    return false
   }
   return {
     disconnect,

@@ -1,4 +1,9 @@
-import { parsePlayer, defaultPlayer, opponent } from '../src/profile.ts'
+import {
+  parsePlayer,
+  defaultPlayer,
+  nameRules,
+  opponent,
+} from '../src/profile.ts'
 import { randomBytes } from 'node:crypto'
 import { isIPv4, isIPv6 } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
@@ -531,6 +536,16 @@ export function lanRooms(options = {}) {
         socket.terminate()
       })
       const fail = (message) => send(socket, { type: 'error', message })
+      // Anyone seated may change their own name, and only their own.
+      function rename(name) {
+        const seat = room.seats.find((seat) => seat?.socket === socket)
+        if (!seat) return
+        const player = parsePlayer({ ...seat.player, name })
+        if (!player) return fail(nameRules)
+        if (player.name === seat.player.name) return
+        seat.player = player
+        sendRoster(room)
+      }
       socket.on('message', (bytes, binary) => {
         if (!connected(socket)) return
         const now = performance.now()
@@ -556,6 +571,7 @@ export function lanRooms(options = {}) {
             return socket.close(1000)
           }
           if (room.seats && !room.game) {
+            if (data.type === 'rename') return rename(data.name)
             if (room.host !== socket) return
             if (data.type === 'swap') swapSeats(room, data)
             if (data.type === 'ai') setAi(room, data)

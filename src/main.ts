@@ -122,7 +122,7 @@ async function boot() {
   const hud = matchHud(hit)
   let celebration = 0
   let players: LanPlayers = [profile.player, opponent(profile.player.sport)]
-  setupStudio(() => home())
+  const showProfile = setupStudio(() => home())
   const reconnectBanner = el('lan-reconnect')
   const lan = bindLan({
     venue: () => venue,
@@ -171,6 +171,7 @@ async function boot() {
       reconnectBanner.textContent = message
       reconnectBanner.hidden = !message
     },
+    renamed: showProfile,
     rematch: () => {
       el('lan-rematch-status').hidden = false
       el('lan-rematch-status').textContent =

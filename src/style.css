@@ -484,6 +484,39 @@ dialog .lan-ai > select {
     font-size: 11px;
   }
 }
+#lan-name-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 6px;
+  margin-top: 10px;
+}
+#lan-name-form label {
+  grid-column: 1 / -1;
+  min-height: 0;
+  margin: 0;
+  font-size: 13px;
+}
+#lan-name-form > :is(input, button) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+}
+#lan-name-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #ffa79e;
+  font-size: 13px;
+}
+#lan-name {
+  padding: 0 12px;
+  border: 1px solid #b4cfff4a;
+  border-radius: 10px;
+  background: #081632bd;
+  color: white;
+  /* Below 16 px, iOS zooms the page when the field is tapped. */
+  font-size: 16px;
+}
 #lan-swap-hint {
   margin: 8px 0 0;
   font-size: 13px;
@@ -507,6 +540,13 @@ dialog .lan-ai > select {
   font-size: 11px;
   font-weight: 700;
 }
+#court-labels bdi {
+  display: inline-block;
+  max-width: 116px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
 #court-labels .local-athlete {
   color: #fff;
   border-width: 2px;
@@ -526,6 +566,13 @@ dialog .lan-ai > select {
   white-space: nowrap;
   color: #cfdbed;
   font-size: 0.74em;
+  /* Undo the menu badge look that every <small> gets. */
+  justify-self: start;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  background: none;
+  transform: none;
 }
 #lan-code {
   color: var(--lime);
