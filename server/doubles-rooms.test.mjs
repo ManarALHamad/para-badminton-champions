@@ -9,7 +9,8 @@ let http, origin, peers
 beforeEach(async () => {
   peers = []
   http = createServer()
-  lanRooms().configureServer({ httpServer: http })
+  // Liveness pings need real I/O; fake-timer tests would see every seat stale.
+  lanRooms({ liveness: 0 }).configureServer({ httpServer: http })
   http.listen(0, '127.0.0.1')
   await once(http, 'listening')
   origin = `http://127.0.0.1:${http.address().port}`
@@ -46,7 +47,7 @@ async function hostRoom(format = 'quick', athlete = player('Host')) {
     format,
     player: athlete,
   })
-  await vi.waitFor(() => expect(host.messages[0]?.type).toBe('roster'))
+  await vi.waitFor(() => expect(host.last('roster')).toBeDefined())
   const { code } = host.last('roster')
   expect(code).toMatch(/^[A-F0-9]{6}$/)
   return { host, code }
@@ -235,6 +236,275 @@ async function startMatch(format = 'quick') {
   return { host, code, one, two, three }
 }
 
+test('a dropped seat freezes the live rally and its owner resumes the same frame', async () => {
+  vi.useFakeTimers({
+    toFake: [
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+      'performance',
+    ],
+  })
+  const { host, code, one, two, three } = await startMatch('standard')
+  await vi.advanceTimersByTimeAsync(4200)
+  host.send({ type: 'hit', shot: null, x: 0, z: 0 })
+  await flush(host)
+  await vi.advanceTimersByTimeAsync(34)
+  await flush(host)
+  expect(frame(host).phase).toBe('Rally')
+
+  const closed = once(two.peer, 'close')
+  two.peer.terminate()
+  await closed
+  await vi.waitFor(() =>
+    expect(host.messages.at(-1)?.type).toBe('reconnecting'),
+  )
+  const frozen = frame(host)
+  one.send({ type: 'input', x: 1, z: 0 })
+  three.send({ type: 'hit', shot: 'Smash', x: 0, z: 0 })
+  await Promise.all([one, three].map(flush))
+  await vi.advanceTimersByTimeAsync(4000)
+  await flush(host)
+  expect(frame(host)).toEqual(frozen)
+  expect(names(host)).toEqual(['Host', 'One', 'Two', 'Three'])
+
+  const credential = two.last('seat')?.credential
+  expect(typeof credential).toBe('string')
+  for (const other of [host, one, three])
+    expect(JSON.stringify(other.messages).includes(credential)).toBe(false)
+  const returning = await connect()
+  returning.send({ type: 'resume', code, credential })
+  await flush(returning)
+  expect(frame(returning)).toEqual(frozen)
+  expect(returning.last('ready')?.slot).toBe(2)
+  await vi.advanceTimersByTimeAsync(34)
+  await Promise.all([host, returning].map(flush))
+  expect(frame(host)).toEqual(frame(returning))
+  expect(frame(host).time).toBeGreaterThan(frozen.time)
+  expect(frame(host).time - frozen.time).toBeLessThan(0.04)
+  expect(frame(host).score).toEqual(frozen.score)
+  expect(frame(host).rig.chairs).toEqual(frozen.rig.chairs)
+})
+
+test.each(['guest', 'host'])(
+  'an absent %s keeps the seat for fifteen seconds, then expires',
+  async (role) => {
+    vi.useFakeTimers({
+      toFake: [
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+        'performance',
+      ],
+    })
+    const { host, code, one, two, three } = await startMatch()
+    const lost = role === 'host' ? host : two
+    const closed = once(lost.peer, 'close')
+    lost.peer.terminate()
+    await closed
+    await vi.waitFor(() =>
+      expect(three.last('reconnecting')?.waiting).toBe(true),
+    )
+    const frozen = frame(three)
+    // vi.waitFor also advances fake time while polling, so keep clear margins
+    // either side of the 15 s grace instead of stopping just short of it.
+    await vi.advanceTimersByTimeAsync(13000)
+    await flush(three)
+    expect(frame(three)).toEqual(frozen)
+    expect(names(three)).toEqual(['Host', 'One', 'Two', 'Three'])
+    expect(three.last('ended')).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(3000)
+    await vi.waitFor(() => {
+      if (role === 'host') expect(one.last('ended')).toBeDefined()
+      else expect(names(host)).toEqual(['Host', 'One', null, 'Three'])
+    })
+    const late = await connect()
+    late.send({
+      type: 'resume',
+      code,
+      credential: lost.last('seat').credential,
+    })
+    await flush(late)
+    expect(late.last('error')).toBeDefined()
+    expect(late.last('ready')).toBeUndefined()
+  },
+)
+
+test('a seat key re-opens a still-open seat: the old link is replaced, not resumed', async () => {
+  const { host, code, two, three } = await startMatch()
+  const credential = two.last('seat').credential
+  const closed = once(two.peer, 'close')
+  const fresh = await connect()
+  fresh.send({ type: 'resume', code, credential })
+  const [status] = await closed
+  expect(status).toBe(4001)
+  expect(two.last('replaced')).toBeDefined()
+  await vi.waitFor(() => expect(fresh.last('ready')?.slot).toBe(2))
+  await flush(three)
+  expect(
+    three.messages.some(({ type, waiting }) => type === 'reconnecting' && waiting),
+  ).toBe(false)
+  expect(names(three)).toEqual(['Host', 'One', 'Two', 'Three'])
+  const before = frame(three).time
+  await vi.waitFor(() => expect(frame(fresh).time).toBeGreaterThan(before))
+  // The replaced link's close must not free the seat or pause the match.
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  await flush(host)
+  expect(host.last('roster')?.message).toBeUndefined()
+  expect(
+    host.messages.some(({ type, waiting }) => type === 'reconnecting' && waiting),
+  ).toBe(false)
+  expect(frame(host).time).toBeGreaterThan(before)
+})
+
+test('a seat that stops answering pings is paused for reconnect, not removed', async () => {
+  // This test needs real pings, so it gets its own server with liveness on.
+  await new Promise((resolve) => http.close(resolve))
+  http = createServer()
+  lanRooms({ liveness: 1000 }).configureServer({ httpServer: http })
+  http.listen(0, '127.0.0.1')
+  await once(http, 'listening')
+  origin = `http://127.0.0.1:${http.address().port}`
+  const { host, code, one, two, three } = await startMatch()
+  // Stop reading: no pongs, like a phone whose Wi-Fi died without a TCP close.
+  two.peer._socket.pause()
+  await vi.waitFor(
+    () => expect(host.last('reconnecting')?.waiting).toBe(true),
+    { timeout: 5000 },
+  )
+  expect(names(host)).toEqual(['Host', 'One', 'Two', 'Three'])
+  // The healthy seats keep answering and stay connected.
+  for (const peer of [host, one, three])
+    expect(peer.peer.readyState).toBe(WebSocket.OPEN)
+  // Present players keep hearing a pause notice about once a second.
+  const notices = () =>
+    host.messages.filter(({ type }) => type === 'reconnecting').length
+  const before = notices()
+  await new Promise((resolve) => setTimeout(resolve, 2200))
+  expect(notices() - before).toBeGreaterThanOrEqual(2)
+  const returning = await connect()
+  returning.send({ type: 'resume', code, credential: two.last('seat').credential })
+  await vi.waitFor(() => expect(returning.last('ready')?.slot).toBe(2))
+  await vi.waitFor(() => expect(host.last('reconnecting')?.waiting).toBe(false))
+})
+
+test('each dropped seat gets its own grace', async () => {
+  vi.useFakeTimers({
+    toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'],
+  })
+  const { host, code, one, two } = await startMatch()
+  const keys = [one, two].map((peer) => peer.last('seat').credential)
+  let closed = once(one.peer, 'close')
+  one.peer.terminate()
+  await closed
+  await vi.waitFor(() => expect(host.last('reconnecting')?.waiting).toBe(true))
+  await vi.advanceTimersByTimeAsync(10000)
+  closed = once(two.peer, 'close')
+  two.peer.terminate()
+  await closed
+  await vi.advanceTimersByTimeAsync(2000)
+  const back = await connect()
+  back.send({ type: 'resume', code, credential: keys[0] })
+  await flush(back)
+  expect(back.last('ready')?.slot).toBe(1)
+  // Seat 2 is still away, so the match stays paused.
+  expect(back.last('reconnecting')?.waiting).toBe(true)
+  // 16 s after the first drop: under a shared deadline seat 2 would be gone.
+  await vi.advanceTimersByTimeAsync(4000)
+  await flush(host)
+  expect(names(host)).toEqual(['Host', 'One', 'Two', 'Three'])
+  const late = await connect()
+  late.send({ type: 'resume', code, credential: keys[1] })
+  await flush(late)
+  expect(late.last('ready')?.slot).toBe(2)
+  await flush(host)
+  expect(host.last('reconnecting')?.waiting).toBe(false)
+})
+
+test('the host seat key on leave closes the room for everyone', async () => {
+  vi.useFakeTimers({
+    toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'],
+  })
+  const { host, code, one } = await startMatch()
+  const credential = host.last('seat').credential
+  const closed = once(host.peer, 'close')
+  host.peer.terminate()
+  await closed
+  await vi.waitFor(() => expect(one.last('reconnecting')?.waiting).toBe(true))
+  const notice = await connect()
+  notice.send({ type: 'leave', code, credential })
+  await vi.waitFor(() => expect(one.last('ended')).toBeDefined())
+})
+
+test('a seat key releases an away seat at once when its owner leaves', async () => {
+  vi.useFakeTimers({
+    toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'],
+  })
+  const { host, code, two } = await startMatch()
+  const credential = two.last('seat').credential
+  const closed = once(two.peer, 'close')
+  two.peer.terminate()
+  await closed
+  await vi.waitFor(() => expect(host.last('reconnecting')?.waiting).toBe(true))
+  const stranger = await connect()
+  stranger.send({ type: 'leave', code, credential: 'b'.repeat(32) })
+  await flush(host)
+  expect(names(host)).toEqual(['Host', 'One', 'Two', 'Three'])
+  const notice = await connect()
+  notice.send({ type: 'leave', code, credential })
+  await vi.waitFor(() =>
+    expect(names(host)).toEqual(['Host', 'One', null, 'Three']),
+  )
+  const again = await connect()
+  again.send({ type: 'resume', code, credential })
+  await flush(again)
+  expect(again.last('ready')).toBeUndefined()
+})
+
+test('only the seat key resumes a missing seat; the returning host keeps ownership', async () => {
+  const { host, code, one, two, three } = await startMatch()
+  const credential = host.last('seat').credential
+  const intruder = await connect()
+  const closed = once(host.peer, 'close')
+  host.peer.terminate()
+  await closed
+  await vi.waitFor(() => expect(three.last('reconnecting')?.waiting).toBe(true))
+  intruder.send({ type: 'join', code, player: player('Host') })
+  await flush(intruder)
+  expect(intruder.last('error')).toBeDefined()
+  intruder.send({ type: 'resume', code, credential: 'a'.repeat(32) })
+  await flush(intruder)
+  expect(intruder.last('ready')).toBeUndefined()
+  expect(three.last('reconnecting')?.waiting).toBe(true)
+
+  const returning = await connect()
+  returning.send({ type: 'resume', code, credential })
+  await flush(returning)
+  expect(returning.last('ready')?.slot).toBe(0)
+  expect(returning.last('reconnecting')?.waiting).toBe(false)
+  two.send({ type: 'leave' })
+  await vi.waitFor(() =>
+    expect(names(returning)).toEqual(['Host', 'One', null, 'Three']),
+  )
+  expect(returning.last('roster')?.hosting).toBe(true)
+  returning.send({ type: 'leave' })
+  await vi.waitFor(() => expect(one.last('ended')).toBeDefined())
+})
+
+test('the existing rate-limit still removes a Doubles seat without reconnect grace', async () => {
+  const { host, one } = await startMatch()
+  const closed = once(one.peer, 'close')
+  for (let i = 0; i < 81; i++) one.send({ type: 'input', x: 0, z: 0 })
+  const [status] = await closed
+  expect(status).toBe(1008)
+  await vi.waitFor(() =>
+    expect(names(host)).toEqual(['Host', null, 'Two', 'Three']),
+  )
+  expect(host.last('reconnecting')).toBeUndefined()
+})
+
 test.each([
   ['standard', false],
   ['free', true],
@@ -296,7 +566,7 @@ test('leaving a running match stops frames until the host starts with a replacem
   const { host, code, one, two, three } = await startMatch()
   const frames = (peer) =>
     peer.messages.filter((message) => message.type === 'frame').length
-  two.peer.close()
+  two.send({ type: 'leave' })
   await vi.waitFor(() =>
     expect(names(three)).toEqual(['Host', 'One', null, 'Three']),
   )

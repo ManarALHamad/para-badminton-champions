@@ -123,6 +123,7 @@ async function boot() {
   let celebration = 0
   let players: LanPlayers = [profile.player, opponent(profile.player.sport)]
   setupStudio(() => home())
+  const reconnectBanner = el('lan-reconnect')
   const lan = bindLan({
     venue: () => venue,
     ready: (arena, side, format, roster, slot) => {
@@ -162,6 +163,11 @@ async function boot() {
         ;(el('again') as HTMLButtonElement).disabled = false
         resume()
       }
+    },
+    reconnecting: (message) => {
+      if (message) controls.clear()
+      reconnectBanner.textContent = message
+      reconnectBanner.hidden = !message
     },
     rematch: () => {
       el('lan-rematch-status').hidden = false
@@ -233,7 +239,12 @@ async function boot() {
         return
       }
     } else {
-      const pos = rig.step(dt, x, aid.simple ? 0 : z, aid.simple ? 4.6 : undefined)
+      const pos = rig.step(
+        dt,
+        x,
+        aid.simple ? 0 : z,
+        aid.simple ? 4.6 : undefined,
+      )
       view.update(dt, pos)
       if (lanSide && now - lastPoseSent >= 50) {
         lastPoseSent = now
@@ -363,7 +374,7 @@ async function boot() {
     }
   }
   function hit(shot: Shot | null) {
-    if (!playing) return
+    if (!playing || !reconnectBanner.hidden) return
     if (lanSlot !== undefined && shot !== null && shot !== 'Smash') return
     const aim = aimSpot()
     if (lanMatch) {
@@ -402,7 +413,8 @@ async function boot() {
   el('start-training').onclick = () => start('training')
   el('free').onclick = () => start('free')
   el('start').onclick = () => start('match')
-  el('retry').onclick = () => start(session === 'training' ? 'training' : 'match')
+  el('retry').onclick = () =>
+    start(session === 'training' ? 'training' : 'match')
   el('again').onclick = () => {
     if (!lanMatch) return start('match')
     lan.replay()
@@ -433,7 +445,9 @@ async function boot() {
   const track = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') return
     pointer = { x: e.clientX, y: e.clientY }
-    const over = (e.target as Element).closest?.('button, dialog, a, input, select, label')
+    const over = (e.target as Element).closest?.(
+      'button, dialog, a, input, select, label',
+    )
     view.setAim(playing && !over ? aimSpot() : null)
   }
   window.addEventListener('pointermove', track)
@@ -461,7 +475,7 @@ async function boot() {
   window.addEventListener('pagehide', (e) => {
     if (!e.persisted) {
       stop()
-      lan.disconnect()
+      lan.disconnect(false)
       view.dispose()
       rig.dispose()
       desk.dispose()

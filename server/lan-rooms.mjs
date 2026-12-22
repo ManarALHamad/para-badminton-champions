@@ -11,6 +11,11 @@ const frameRate = 30
 const matchSpeed = 0.75
 const inputTtl = 250
 const hitInterval = 100
+// Long enough for a phone to reload the page and re-open its seat.
+const reconnectGrace = 15000
+// Default time a ping may go unanswered before an in-match Doubles seat
+// counts as dropped. Each lanRooms() instance can override it.
+const defaultLiveness = 4000
 const assist = Object.freeze({
   automatic: false,
   simple: false,
@@ -24,6 +29,8 @@ const validSlot = (value) => Number.isInteger(value) && value >= 0 && value < 4
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
 const send = (socket, message) => {
   if (socket?.readyState !== WebSocket.OPEN) return
+  // A stalled phone link fills the send buffer. Drop it like any other lost
+  // connection so a Doubles seat still gets its reconnect grace.
   if (socket.bufferedAmount > 65536) return socket.terminate()
   socket.send(JSON.stringify(message))
 }
@@ -56,10 +63,7 @@ function swapSeats(room, { a, b }) {
 function sendReady(room) {
   const ready = { type: 'ready', venue: room.venue, format: room.format }
   if (room.seats) {
-    ready.players = room.seats.map((seat) => seat.player)
-    room.seats.forEach(({ socket }, slot) =>
-      send(socket, { ...ready, slot, side: slot < 2 ? 'blue' : 'red' }),
-    )
+    room.seats.forEach((_, slot) => sendDoublesReady(room, slot))
     return
   }
   if (room.custom || room.guestPlayer)
@@ -69,6 +73,38 @@ function sendReady(room) {
     ]
   send(room.host, { ...ready, side: 'blue' })
   send(room.guest, { ...ready, side: 'red' })
+}
+
+function sendDoublesReady(room, slot) {
+  send(room.seats[slot].socket, {
+    type: 'ready',
+    venue: room.venue,
+    format: room.format,
+    players: room.seats.map((seat) => seat.player),
+    slot,
+    side: slot < 2 ? 'blue' : 'red',
+  })
+}
+
+const connected = (socket) => socket.readyState === WebSocket.OPEN
+const missingSeat = (room) =>
+  room.seats.find(({ socket }) => !connected(socket))
+const timedOut = (seat, now) =>
+  seat.lostAt !== undefined && now >= seat.lostAt + reconnectGrace
+
+function sendReconnectStatus(room) {
+  for (const { socket } of room.seats)
+    send(socket, {
+      type: 'reconnecting',
+      waiting: Boolean(room.game.reconnectDeadline),
+    })
+}
+
+function claimSeat(room, socket, player, slot) {
+  const credential = randomBytes(24).toString('base64url')
+  room.seats[slot] = { socket, player, credential }
+  // This is sent only to the seat owner, never in the roster or game frames.
+  send(socket, { type: 'seat', code: room.code, credential })
 }
 
 function sendFrame(room, match) {
@@ -133,12 +169,55 @@ function sendFrame(room, match) {
   }
 }
 
+// Each missing seat gets its own grace from the moment it dropped. While any
+// seat is missing the match stays frozen; the first seat to time out ends it.
+function scheduleExpiry(room, expire) {
+  const { game } = room
+  clearTimeout(game.reconnectTimer)
+  const now = performance.now()
+  const deadlines = room.seats
+    .filter(({ socket }) => !connected(socket))
+    .map((seat) => (seat.lostAt ??= now) + reconnectGrace)
+  if (!deadlines.length) {
+    if (game.reconnectDeadline) game.previous = now
+    game.reconnectDeadline = undefined
+    return
+  }
+  game.reconnectDeadline = Math.min(...deadlines)
+  game.reconnectTimer = setTimeout(expire, game.reconnectDeadline - now)
+  game.reconnectTimer.unref()
+}
+
 function stopGame(room) {
   const { game } = room
   if (!game) return
   room.game = null
   clearInterval(game.timer)
+  if (room.seats) clearTimeout(game.reconnectTimer)
   game.rig?.dispose()
+}
+
+// Browsers answer pings in the network stack, even while page scripts are
+// busy. A seat that stops answering is treated as dropped (reconnect grace).
+function checkLiveness(room, now) {
+  for (const { socket } of room.seats) {
+    // A close handshake whose peer vanished can sit in CLOSING for 30 s: the
+    // seat is gone but no close event has run, so nobody is told to wait.
+    if (socket.readyState === WebSocket.CLOSING) {
+      socket.terminate()
+      continue
+    }
+    if (!connected(socket) || !room.liveness) continue
+    const unanswered = socket.lastPing > socket.lastPong
+    if (unanswered && now - socket.lastPing > room.liveness) {
+      socket.terminate()
+      continue
+    }
+    if (!unanswered && now - (socket.lastPing ?? 0) >= 1000) {
+      socket.lastPing = now
+      socket.ping()
+    }
+  }
 }
 
 async function startGame(room, ready = false) {
@@ -181,13 +260,23 @@ async function startGame(room, ready = false) {
     if (ready) sendReady(room)
     sendFrame(room, match)
 
-    let previous = performance.now()
+    game.previous = performance.now()
     game.timer = setInterval(() => {
       const now = performance.now()
       // Avoid a backlog after a suspended process. Match integrates fixed physics
       // steps; all clients see the same clock, independent of local preferences.
-      const seconds = Math.min(0.25, (now - previous) / 1000) * matchSpeed
-      previous = now
+      const seconds = Math.min(0.25, (now - game.previous) / 1000) * matchSpeed
+      game.previous = now
+      if (doubles) checkLiveness(room, now)
+      if (doubles && (game.reconnectDeadline || missingSeat(room))) {
+        // Keep present clients hearing from the server while paused, so their
+        // own dead-link check still works.
+        if (game.reconnectDeadline && now - (game.pausedNotice ?? 0) >= 1000) {
+          game.pausedNotice = now
+          sendReconnectStatus(room)
+        }
+        return
+      }
       const inputs = game.inputs.map((input) =>
         now < input.until ? input : neutral,
       )
@@ -218,6 +307,7 @@ function handleGameMessage(room, socket, data, now) {
   const match = game?.match
   if (!match) return
   const doubles = Boolean(room.seats)
+  if (doubles && (game.reconnectDeadline || missingSeat(room))) return
   const slot = doubles
     ? room.seats.findIndex((seat) => seat?.socket === socket)
     : room.host === socket
@@ -283,7 +373,9 @@ function trustedHost(host, localAddress) {
   }
 }
 
-export function lanRooms() {
+export function lanRooms(options = {}) {
+  // Tests with fake timers pass { liveness: 0 }: pongs need real I/O.
+  const liveness = options.liveness ?? defaultLiveness
   function attach({ httpServer }) {
     if (!httpServer) return
     const rooms = new Map()
@@ -323,24 +415,76 @@ export function lanRooms() {
       wss.close()
     })
 
+    function leaveDoubles(room, departed) {
+      if (
+        rooms.get(room.code) !== room ||
+        !room.seats.some((seat) => seat?.socket === departed)
+      )
+        return
+      stopGame(room)
+      if (room.host === departed || !connected(room.host)) {
+        rooms.delete(room.code)
+        for (const seat of room.seats) {
+          if (!seat || seat.socket === departed) continue
+          send(seat.socket, { type: 'ended' })
+          seat.socket.close(1000)
+        }
+      } else {
+        room.seats = room.seats.map((seat) =>
+          !seat || seat.socket === departed || !connected(seat.socket)
+            ? null
+            : seat,
+        )
+        sendRoster(room, 'A player left. Refill the seat to start again.')
+      }
+    }
+
+    function expireSeats(room) {
+      const now = performance.now()
+      const expired = room.seats.find(
+        (seat) => !connected(seat.socket) && timedOut(seat, now),
+      )
+      if (expired) leaveDoubles(room, expired.socket)
+      else if (room.game) scheduleExpiry(room, () => expireSeats(room))
+    }
+
+    function suspendDoubles(room) {
+      const { game } = room
+      const first = !game.reconnectDeadline
+      game.inputs.fill(neutral)
+      scheduleExpiry(room, () => expireSeats(room))
+      if (!first) return
+      sendFrame(room, game.match)
+      sendReconnectStatus(room)
+    }
+
     wss.on('connection', (socket) => {
       let code,
         room,
         count = 0,
         windowStart = performance.now()
       socket.alive = true
+      socket.lastPong = performance.now()
       socket.on('pong', () => {
         socket.alive = true
+        socket.lastPong = performance.now()
       })
-      socket.on('error', () => socket.terminate())
+      socket.on('error', (error) => {
+        if (error.code?.startsWith('WS_ERR_')) socket.noResume = true
+        socket.terminate()
+      })
       const fail = (message) => send(socket, { type: 'error', message })
       socket.on('message', (bytes, binary) => {
+        if (!connected(socket)) return
         const now = performance.now()
         if (now - windowStart >= 1000) {
           count = 0
           windowStart = now
         }
-        if (++count > 80) return socket.close(1008, 'Too many messages')
+        if (++count > 80) {
+          socket.noResume = true
+          return socket.close(1008, 'Too many messages')
+        }
         if (binary) return
         let data
         try {
@@ -350,6 +494,10 @@ export function lanRooms() {
         }
         if (!data || typeof data !== 'object' || Array.isArray(data)) return
         if (room) {
+          if (room.seats && data.type === 'leave') {
+            leaveDoubles(room, socket)
+            return socket.close(1000)
+          }
           if (room.seats && !room.game) {
             if (room.host !== socket) return
             if (data.type === 'swap') swapSeats(room, data)
@@ -381,6 +529,72 @@ export function lanRooms() {
           })
           return
         }
+        if (data.type === 'leave') {
+          const available =
+            typeof data.code === 'string' && rooms.get(data.code)
+          const seat =
+            typeof data.credential === 'string' &&
+            /^[\w-]{32}$/.test(data.credential)
+              ? available?.seats?.find(
+                  (seat) => seat?.credential === data.credential,
+                )
+              : undefined
+          // The private key proves ownership, e.g. Leave pressed mid-reconnect.
+          if (seat) {
+            const previous = seat.socket
+            previous.noResume = true
+            leaveDoubles(available, previous)
+            previous.terminate()
+          }
+          return socket.close(1000)
+        }
+        if (data.type === 'resume') {
+          const available =
+            typeof data.code === 'string' && rooms.get(data.code)
+          const game = available?.game
+          const slot =
+            typeof data.credential === 'string' &&
+            /^[\w-]{32}$/.test(data.credential)
+              ? available?.seats?.findIndex(
+                  (seat) => seat?.credential === data.credential,
+                )
+              : -1
+          if (
+            !(slot >= 0) ||
+            !game?.match ||
+            game.match.phase === 'Result' ||
+            timedOut(available.seats[slot], now)
+          )
+            return fail(
+              'This Doubles match is no longer available to reconnect.',
+            )
+          const seat = available.seats[slot]
+          if (seat.socket.noResume)
+            return fail(
+              'This Doubles match is no longer available to reconnect.',
+            )
+          code = available.code
+          room = available
+          const previous = seat.socket
+          if (previous === room.host) room.host = socket
+          seat.socket = socket
+          // The private seat key proves ownership. A reload can arrive before the
+          // old close is processed, and a phone's dropped Wi-Fi link can stay
+          // half-open on the server for up to 30 s: the newest connection wins.
+          if (previous.readyState !== WebSocket.CLOSED) {
+            send(previous, { type: 'replaced' })
+            previous.close(4001, 'Seat reopened')
+            setTimeout(() => previous.terminate(), 1000).unref()
+          }
+          seat.lostAt = undefined
+          game.inputs[slot] = neutral
+          if (game.reconnectDeadline)
+            scheduleExpiry(room, () => expireSeats(room))
+          sendDoublesReady(room, slot)
+          sendFrame(room, game.match)
+          sendReconnectStatus(room)
+          return
+        }
         const player =
           data.player === undefined ? defaultPlayer : parsePlayer(data.player)
         if (!player) return fail('Invalid athlete. Check your selection.')
@@ -405,7 +619,9 @@ export function lanRooms() {
           }
           if (doubles) {
             room.code = code
-            room.seats = [{ socket, player }, null, null, null]
+            room.seats = [null, null, null, null]
+            room.liveness = liveness
+            claimSeat(room, socket, player, 0)
           }
           rooms.set(code, room)
           if (doubles) sendRoster(room)
@@ -427,7 +643,7 @@ export function lanRooms() {
           code = data.code
           room = available
           if (room.seats) {
-            room.seats[slot] = { socket, player }
+            claimSeat(room, socket, player, slot)
             return sendRoster(room)
           }
           room.guestPlayer = data.player === undefined ? null : player
@@ -436,26 +652,24 @@ export function lanRooms() {
           else void startGame(room, true)
         }
       })
-      socket.on('close', () => {
+      socket.on('close', (status) => {
         if (!room) return
-        stopGame(room)
         if (room.seats) {
-          if (rooms.get(code) !== room) return
-          if (room.host === socket) {
-            rooms.delete(code)
-            for (const seat of room.seats) {
-              if (!seat || seat.socket === socket) continue
-              send(seat.socket, { type: 'ended' })
-              seat.socket.close(1000)
-            }
-          } else {
-            const slot = room.seats.findIndex((seat) => seat?.socket === socket)
-            if (slot < 0) return
-            room.seats[slot] = null
-            sendRoster(room, 'A player left. Refill the seat to start again.')
-          }
-          return
+          if (
+            rooms.get(code) !== room ||
+            !room.seats.some((seat) => seat?.socket === socket)
+          )
+            return
+          if (
+            room.game?.match &&
+            room.game.match.phase !== 'Result' &&
+            !socket.noResume &&
+            [1000, 1001, 1005, 1006].includes(status)
+          )
+            return suspendDoubles(room)
+          return leaveDoubles(room, socket)
         }
+        stopGame(room)
         if (room.host === socket) {
           rooms.delete(code)
           send(room.guest, { type: 'ended' })

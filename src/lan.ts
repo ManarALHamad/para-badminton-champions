@@ -20,6 +20,37 @@ type Roster = {
   message?: string
 }
 
+type Seat = { code: string; credential: string }
+type Request =
+  | { type: 'host'; venue: number; format: LanFormat; mode?: 'doubles' }
+  | { type: 'join'; code: string }
+  | ({ type: 'resume' } & Seat)
+const seatKey = 'pbc.doubles-seat'
+
+function savedSeat(): Seat | undefined {
+  try {
+    const seat = JSON.parse(sessionStorage.getItem(seatKey) ?? 'null')
+    if (
+      typeof seat?.code === 'string' &&
+      /^[A-F0-9]{6}$/.test(seat.code) &&
+      typeof seat.credential === 'string' &&
+      /^[\w-]{32}$/.test(seat.credential)
+    )
+      return seat
+  } catch {
+    /* Storage may be unavailable; live connection recovery still works. */
+  }
+}
+
+function saveSeat(seat?: Seat) {
+  try {
+    if (seat) sessionStorage.setItem(seatKey, JSON.stringify(seat))
+    else sessionStorage.removeItem(seatKey)
+  } catch {
+    /* Storage may be unavailable. */
+  }
+}
+
 type Hooks = {
   venue: () => number
   ready: (
@@ -32,6 +63,7 @@ type Hooks = {
   lobby: () => void
   peer: (pose: Pose) => void
   frame: (frame: MatchFrame) => void
+  reconnecting: (message: string) => void
   rematch: () => void
 }
 
@@ -55,6 +87,12 @@ export function bindLan(hooks: Hooks) {
   const start = get('lan-start') as HTMLButtonElement
   let socket: WebSocket | undefined
   let deadline: number | undefined
+  let retry: number | undefined
+  let reconnectUntil = 0
+  let reconnecting = false
+  let heard = 0
+  let seat = savedSeat()
+  let activeSeat = Boolean(seat)
   let paired = false
   let room: Roster | undefined
   let selected = -1
@@ -93,6 +131,9 @@ export function bindLan(hooks: Hooks) {
   function showRoster(message: Roster) {
     if (paired) hooks.lobby()
     paired = false
+    activeSeat = false
+    saveSeat()
+    reconnectStatus('')
     room = message
     selected = -1
     updateSelection()
@@ -148,51 +189,104 @@ export function bindLan(hooks: Hooks) {
       host.disabled =
       join.disabled =
       codeInput.disabled =
-        Boolean(socket)
+        Boolean(socket || reconnectUntil)
     if (!lobby.open) lobby.showModal()
     if (focusBack) backButton.focus()
   }
 
-  function disconnect() {
+  function reconnectStatus(message: string) {
+    reconnecting = Boolean(message)
+    hooks.reconnecting(message)
+  }
+
+  function lanUrl() {
+    const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
+    return `${scheme}//${location.host}/pbc-lan`
+  }
+
+  function disconnect(leave = true) {
     window.clearTimeout(deadline)
+    window.clearTimeout(retry)
+    reconnectUntil = 0
     const previous = socket
     socket = undefined
     paired = false
     room = undefined
     selected = -1
+    if (leave) {
+      // The seat key lets the server release the seat even mid-reconnect,
+      // before this connection was bound to the room again.
+      if (seat) {
+        const request = JSON.stringify({ type: 'leave', ...seat })
+        if (previous?.readyState === WebSocket.OPEN) previous.send(request)
+        else {
+          const notice = new WebSocket(lanUrl())
+          notice.onopen = () => {
+            notice.send(request)
+            notice.close()
+          }
+        }
+      }
+      saveSeat()
+    }
+    seat = undefined
+    activeSeat = false
+    reconnectStatus('')
     previous?.close()
   }
 
   function returnToLobby(message: string) {
-    disconnect()
+    disconnect(false)
+    saveSeat()
     hooks.lobby()
     show(message)
   }
 
-  function connect(
-    request:
-      | { type: 'host'; venue: number; format: LanFormat; mode?: 'doubles' }
-      | { type: 'join'; code: string },
-  ) {
+  function resumeSeat() {
+    if (!seat) return
+    if (!reconnectUntil) reconnectUntil = performance.now() + 16000
+    if (performance.now() >= reconnectUntil)
+      return returnToLobby('Could not reconnect to your Doubles match.')
+    reconnectStatus('Match paused · Reconnecting to your seat…')
+    if (!paired) show('Reconnecting to your Doubles match…')
+    connect({ type: 'resume', ...seat })
+  }
+
+  function connect(request: Request) {
     if (socket) return
-    const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const connection = new WebSocket(`${scheme}//${location.host}/pbc-lan`)
+    const connection = new WebSocket(lanUrl())
     socket = connection
     const hosting = request.type === 'host'
-    show(hosting ? 'Creating room…' : 'Connecting…', { hosting })
-    deadline = window.setTimeout(() => {
-      if (connection === socket)
-        returnToLobby('Could not reach the LAN server. Try again.')
-    }, 5000)
+    const resuming = request.type === 'resume'
+    if (!resuming) show(hosting ? 'Creating room…' : 'Connecting…', { hosting })
+    deadline = window.setTimeout(
+      () => {
+        if (connection !== socket) return
+        if (!resuming)
+          return returnToLobby('Could not reach the LAN server. Try again.')
+        socket = undefined
+        connection.close()
+        retry = window.setTimeout(resumeSeat, 250)
+      },
+      resuming ? Math.min(2000, reconnectUntil - performance.now()) : 5000,
+    )
     connection.onopen = () => {
       if (connection === socket)
-        connection.send(JSON.stringify({ ...request, player: profile.player }))
+        connection.send(
+          JSON.stringify(
+            resuming ? request : { ...request, player: profile.player },
+          ),
+        )
     }
     connection.onmessage = ({ data }) => {
       if (connection !== socket) return
+      heard = performance.now()
       const message = JSON.parse(data)
       window.clearTimeout(deadline)
       switch (message.type) {
+        case 'seat':
+          seat = { code: message.code, credential: message.credential }
+          break
         case 'waiting':
           if (paired) hooks.lobby()
           paired = false
@@ -202,6 +296,13 @@ export function bindLan(hooks: Hooks) {
           })
           break
         case 'ready':
+          reconnectUntil = 0
+          if (seat) {
+            activeSeat = true
+            saveSeat(seat)
+          }
+          // A transport retry keeps the existing court, camera and match HUD.
+          if (paired && resuming) break
           paired = true
           lobby.close()
           hooks.ready(
@@ -219,7 +320,25 @@ export function bindLan(hooks: Hooks) {
           if (paired) hooks.peer(message)
           break
         case 'frame':
-          if (paired) hooks.frame(message.frame)
+          if (paired) {
+            const active = message.frame.phase !== 'Result'
+            if (seat && activeSeat !== active) {
+              activeSeat = active
+              saveSeat(active ? seat : undefined)
+            }
+            hooks.frame(message.frame)
+          }
+          break
+        case 'reconnecting':
+          reconnectStatus(
+            message.waiting
+              ? 'Match paused · Waiting for a player to reconnect…'
+              : '',
+          )
+          break
+        case 'replaced':
+          // Another tab or device re-opened this seat with its key.
+          returnToLobby('Your seat was opened in another tab or device.')
           break
         case 'rematch':
           if (paired && message.waiting) hooks.rematch()
@@ -233,9 +352,16 @@ export function bindLan(hooks: Hooks) {
           break
       }
     }
-    connection.onclose = () => {
-      if (connection === socket)
-        returnToLobby('LAN connection closed. Try again.')
+    connection.onclose = ({ code }) => {
+      if (connection !== socket) return
+      if (activeSeat && [1000, 1001, 1005, 1006].includes(code)) {
+        window.clearTimeout(deadline)
+        socket = undefined
+        if (reconnectUntil) retry = window.setTimeout(resumeSeat, 250)
+        else resumeSeat()
+        return
+      }
+      returnToLobby('LAN connection closed. Try again.')
     }
   }
 
@@ -262,10 +388,35 @@ export function bindLan(hooks: Hooks) {
     e.preventDefault()
     back()
   }
+  if (seat) resumeSeat()
+  // During a match the server sends frames 30 times a second, or a pause
+  // notice every second while someone is away. If both stop, this side's link
+  // is dead even if the browser has not noticed yet: re-open the seat.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') heard = performance.now()
+  })
+  window.setInterval(() => {
+    const connection = socket
+    if (
+      !connection ||
+      !paired ||
+      !activeSeat ||
+      reconnectUntil ||
+      document.visibilityState === 'hidden' ||
+      connection.readyState !== WebSocket.OPEN ||
+      performance.now() - heard < 3000
+    )
+      return
+    window.clearTimeout(deadline)
+    socket = undefined
+    connection.close()
+    resumeSeat()
+  }, 1000)
 
   function send(message: object, match = true) {
     if (
       (match ? paired : room?.hosting && !paired) &&
+      !reconnecting &&
       socket?.readyState === WebSocket.OPEN &&
       socket.bufferedAmount < 4096
     )
