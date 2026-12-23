@@ -20,11 +20,13 @@ function inputVelocity(current: number, desired: number) {
   const next = current + (desired - current) * inputResponse
   return desired === 0 && Math.abs(next) < 0.001 ? 0 : next
 }
-export async function movement() {
+export async function movement(players: 2 | 4 = 2) {
   await RAPIER.init()
   const world = new RAPIER.World({ x: 0, y: 0, z: 0 })
   world.timestep = dt
-  const chairs = [chair(), chair()]
+  const doubles = players === 4
+  const sideOf = (slot: number): Side => (slot < players / 2 ? 0 : 1)
+  const chairs = Array.from({ length: players }, chair)
   const colliders: RAPIER.Collider[] = []
   const bodies = chairs.map(() => {
     const b = world.createRigidBody(
@@ -63,7 +65,7 @@ export async function movement() {
     court = courtFor(kind)
     for (const collider of colliders) collider.setRadius(court.radius)
     elapsed = 0
-    match = singles
+    match = singles && !doubles
     center.setHalfExtents({
       x: 4,
       y: 1,
@@ -75,20 +77,27 @@ export async function movement() {
         y: 0,
         z: 0,
       })
-      const z = sign(i) * (match && server === i ? 4 : 4.6)
-      const x = match && full(kind) ? sign(i) * service * 1.12 : 0
+    }
+    for (let i = 0; i < players; i++) {
+      const side = sideOf(i)
+      const z = sign(side) * (match && server === side ? 4 : 4.6)
+      const x = doubles
+        ? sign(side) * (i % 2 === 0 ? -0.9 : 0.9)
+        : match && full(kind)
+          ? sign(side) * service * 1.12
+          : 0
       Object.assign(chairs[i], chair(), { x, z })
       bodies[i].setTranslation({ x, y: 0, z }, true)
       bodies[i].setLinvel({ x: 0, y: 0, z: 0 }, true)
     }
   }
   const velocity = { x: 0, y: 0, z: 0 }
-  function drive(i: Side, x: number, z: number, steered = i === 1) {
+  function drive(i: number, x: number, z: number, steered = !doubles && i === 1) {
     if (Math.abs(z) < 0.07) z = 0
     if (Math.abs(x) < 0.07) x = 0
     if (!seated(sport)) steered = false
     const c = chairs[i],
-      s = sign(i),
+      s = sign(sideOf(i)),
       len = Math.hypot(x, z)
     // Manual controls keep the chair facing the net, with the original sideways lean.
     let target = steered
@@ -136,14 +145,14 @@ export async function movement() {
   }
   function integrate() {
     world.step()
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < players; i++) {
       const v = bodies[i].translation(),
         c = chairs[i],
         r = court.radius
       const limit = (match ? court.half : 3.05) - r
       c.x = clamp(v.x, -limit, limit)
       c.z =
-        (i ? -1 : 1) *
+        sign(sideOf(i)) *
         clamp(
           Math.abs(v.z),
           (match ? Math.max(0.01, court.short) : 0.01) + r,

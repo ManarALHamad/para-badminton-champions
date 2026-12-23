@@ -46,6 +46,8 @@ export const opponent = (sport: Sport): Player => ({
   frame: '#ef3928',
   wheel: '#ffffff',
 })
+export const nameRules =
+  'Use letters, numbers, spaces, periods, hyphens or apostrophes.'
 export function parsePlayer(value: unknown): Player | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const v = value as Player

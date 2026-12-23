@@ -280,13 +280,14 @@ export class Match {
         this.free,
         this.score.end,
       )
+    // Assisted returns must use the same court width as the active mode.
     if (side === 0) {
       this.bot?.watch(f, this.out)
       this.goal = { x: 0, z: 4.42 }
-      if (!this.bot) this.guestGoal = approach(f.intercept, 1, this.sport)
+      if (!this.bot) this.guestGoal = approach(f.intercept, 1, this.sport, this.free)
     } else {
       this.bot?.recover()
-      this.goal = approach(f.intercept, 0, this.sport)
+      this.goal = approach(f.intercept, 0, this.sport, this.free)
       if (!this.bot) this.guestGoal = { x: 0, z: -4.42 }
     }
     this.effect(shot)

@@ -1,5 +1,5 @@
 import { matchView, pose, type Visuals } from './matchView'
-import type { MatchFrame } from './matchFrame'
+import { seatName, type MatchFrame } from './matchFrame'
 import type { Chair } from './movement'
 import type { LanSide } from './lan'
 import * as T from 'three'
@@ -34,6 +34,7 @@ export function createView(canvas: HTMLCanvasElement) {
   let quality = 0
   let blue = build(profile.player, false, low(), refresh),
     red = build(opponent(profile.player.sport), true, low(), refresh)
+  let extras: [typeof blue, typeof blue] | undefined
   let player = blue,
     rival = red
   scene.add(blue.root, red.root)
@@ -53,7 +54,13 @@ export function createView(canvas: HTMLCanvasElement) {
     peerX = 0,
     peerZ = -4.6,
     peerSwing = 0
-  const court = matchView(scene, camera, blue, red)
+  const labels = document.getElementById('court-labels')!
+  const badges = Array.from({ length: 4 }, () => {
+    const badge = document.createElement('span')
+    labels.append(badge)
+    return badge
+  })
+  const court = matchView(scene, camera, blue, red, badges)
   const raycaster = new T.Raycaster(),
     floor = new T.Plane(new T.Vector3(0, 1, 0), 0),
     spot = new T.Vector3()
@@ -126,12 +133,14 @@ export function createView(canvas: HTMLCanvasElement) {
     current = undefined
     court.group.visible = false
     lan = side !== null
+    labels.hidden = true
+    court.clearSwing()
     if (lan && quality === 0) {
       quality = 1
       sizeBuffer()
     }
-    player = side === 'red' ? red : blue
-    rival = side === 'red' ? blue : red
+    player = !extras && side === 'red' ? red : blue
+    rival = !extras && side === 'red' ? blue : red
     peerX = 0
     peerZ = -4.6
     peerSwing = 0
@@ -205,17 +214,48 @@ export function createView(canvas: HTMLCanvasElement) {
     render()
   }
   return {
-    roster(first: Player, second: Player) {
-      const replace = (a: typeof blue, p: Player, away: boolean) => {
-        if (JSON.stringify(a.player) === JSON.stringify(p)) return a
-        release(a)
+    roster(
+      first: Player,
+      second: Player,
+      doubles?: { partner: Player; other: Player; order: number[] },
+    ) {
+      const replace = (
+        a: typeof blue | undefined,
+        p: Player,
+        away: boolean,
+      ) => {
+        if (a && JSON.stringify(a.player) === JSON.stringify(p)) return a
+        if (a) release(a)
         const next = build(p, away, low(), refresh)
         scene.add(next.root)
         return next
       }
       blue = replace(blue, first, false)
       red = replace(red, second, true)
-      court.setPlayers(blue, red)
+      if (doubles) {
+        extras = [
+          replace(extras?.[0], doubles.partner, false),
+          replace(extras?.[1], doubles.other, true),
+        ]
+        badges.forEach((badge, i) => {
+          const slot = doubles.order[i]
+          badge.className = slot < 2 ? 'team-blue' : 'team-red'
+          badge.classList.toggle('local-athlete', i === 0)
+          // Isolated, so a right-to-left name cannot reorder the tag after it.
+          const name = document.createElement('bdi')
+          name.textContent =
+            [first, second, doubles.partner, doubles.other][i].name ||
+            seatName(slot)
+          badge.replaceChildren(
+            name,
+            i === 0 ? ' · You' : i === 2 ? ' · Partner' : '',
+          )
+        })
+      } else if (extras) {
+        extras.forEach(release)
+        extras = undefined
+      }
+      court.setPlayers(blue, red, extras)
     },
     framePace(ms: number) {
       if (document.hidden || ms > 800) {
@@ -255,17 +295,17 @@ export function createView(canvas: HTMLCanvasElement) {
     // `live` is a local match object that changes in place every tick, so the
     // same reference can still hold a new picture. Network frames are new objects.
     draw(m: MatchFrame, v: Visuals, dt: number, live = false) {
+      const open = m.free || m.doubles
       if (
         !dirty &&
-        m.free &&
+        open &&
         !live &&
         m === current &&
         !court.swinging() &&
         m.phase !== 'Result'
       )
         return
-      const waiting =
-        !m.free && (m.phase === 'Countdown' || m.phase === 'Ready')
+      const waiting = !open && (m.phase === 'Countdown' || m.phase === 'Ready')
       if (waiting && !v.reduced && quality < 2) {
         idle += dt
         if (idle >= 0.08) {
@@ -276,11 +316,11 @@ export function createView(canvas: HTMLCanvasElement) {
       } else idle = 0
       if (
         !dirty &&
-        (current === m || (!m.free && m.phase !== 'Rally')) &&
+        (current === m || (!open && m.phase !== 'Rally')) &&
         previousPhase === m.phase &&
         m.phase !== 'Rally' &&
         m.phase !== 'Result' &&
-        !m.free &&
+        !open &&
         !court.swinging()
       )
         return
@@ -288,6 +328,7 @@ export function createView(canvas: HTMLCanvasElement) {
       dirty = false
       current = m
       visual = v
+      labels.hidden = !m.doubles
       court.draw(m, v, dt, player === red)
       render()
     },
@@ -297,6 +338,7 @@ export function createView(canvas: HTMLCanvasElement) {
       const used = new Set<T.Material>()
       release(blue)
       release(red)
+      extras?.forEach(release)
       scene.traverse((o) => {
         if (o instanceof T.Mesh || o instanceof T.Sprite) {
           o.geometry.dispose()

@@ -114,7 +114,12 @@ export function matchView(
   camera: T.PerspectiveCamera,
   player: Athlete,
   rival: Athlete,
+  badges: HTMLElement[],
 ) {
+  let extras: [Athlete, Athlete] | undefined
+  const labelPosition = new T.Vector3()
+  // Names vary in length; measure a label once per text, not every frame.
+  const labelSizes = badges.map(() => ({ text: '', width: 0 }))
   const group = new T.Group(),
     shuttle = bird()
   scene.add(group)
@@ -220,8 +225,9 @@ export function matchView(
     }
     group.visible = true
     const end = m.phase === 'Point' && m.switched ? -m.score.end : m.score.end
-    const court = courtFor(m.sport, m.free)
-    const offset = m.free ? 0 : court.offset * end
+    const open = Boolean(m.free || m.doubles)
+    const court = courtFor(m.sport, open)
+    const offset = open ? 0 : court.offset * end
     laneOffset = offset
     const service = ready || (m.lastShot === 'Serve' && m.phase === 'Rally')
     unused.visible = !full(m.sport)
@@ -239,7 +245,7 @@ export function matchView(
         1.295 *
         end
     }
-    lane.visible = !m.free
+    lane.visible = !open
     lane.scale.x = end
     for (const box of boxes) box.visible = seated(m.sport) && service
     const [c, r] = m.rig.chairs
@@ -262,8 +268,30 @@ export function matchView(
     )
     reticle.visible = Boolean(aimPoint && m.phase !== 'Result')
     if (aimPoint) reticle.position.set(aimPoint.x + offset, 0.02, aimPoint.z)
-    const striker = (ready ? m.score.server : m.hitBy) ? remote : local
-    const struck = m.phase !== 'Result' && swing(striker, m, offset)
+    const doubles = m.doubles && extras
+    if (doubles) {
+      doubles.forEach((a, i) => {
+        const chair = m.rig.chairs[i + 2]
+        pose(a, chair, offset, i === 0 ? 0 : Math.PI)
+        a.animate(
+          dt,
+          chair.speed,
+          chair.yaw,
+          v.reduced,
+          m.score.winner === i ? celebration : 0,
+        )
+      })
+    }
+    const strikerIndex = ready
+      ? (m.doubles?.serverPlayer ?? m.score.server)
+      : (m.doubles?.hitterPlayer ?? m.hitBy)
+    const striker =
+      strikerIndex === 0
+        ? local
+        : strikerIndex === 1
+          ? remote
+          : extras?.[strikerIndex - 2]
+    const struck = striker && m.phase !== 'Result' && swing(striker, m, offset)
     if (flick > 0 && m.phase !== 'Result') {
       if (!(struck && striker === local)) {
         const u = 1 - flick / flickTime
@@ -277,7 +305,7 @@ export function matchView(
     const scale =
       (v.contrast ? 2.1 : 1.37) * Math.max(1, (1 / camera.aspect) * 0.75)
     shuttle.scale.setScalar(scale)
-    if (ready || (m.free && m.phase === 'Point' && m.time > 0.9))
+    if (ready || (open && m.phase === 'Point' && m.time > 0.9))
       direction.set(0.23, 1, 0).normalize()
     else direction.set(-b.vx, -b.vy, -b.vz).normalize()
     shuttle.quaternion.setFromUnitVectors(up, direction)
@@ -315,11 +343,42 @@ export function matchView(
       12.48 + extra + depth - punch,
     )
     camera.lookAt(offset + track * 0.25, 1.24, 2.12)
+    if (doubles) {
+      camera.updateMatrixWorld()
+      const placed: { x: number; y: number; width: number }[] = []
+      ;[local, remote, ...doubles].forEach((a, i) => {
+        const badge = badges[i]
+        labelPosition.copy(a.root.position)
+        labelPosition.y = a.legs.length ? 2.19 : 1.87
+        labelPosition.project(camera)
+        const x = ((labelPosition.x + 1) * innerWidth) / 2
+        let y = ((1 - labelPosition.y) * innerHeight) / 2
+        const size = labelSizes[i]
+        if (!size.width || size.text !== badge.textContent) {
+          badge.hidden = false
+          size.text = badge.textContent!
+          size.width = badge.offsetWidth
+        }
+        // The extra 16 px leaves room for the serving dot.
+        const near = (p: (typeof placed)[number]) =>
+          Math.abs(p.x - x) < (p.width + size.width) / 2 + 16 &&
+          Math.abs(p.y - y) < 20
+        while (placed.some(near)) y -= 20
+        placed.push({ x, y, width: size.width })
+        badge.hidden = x < 0 || x > innerWidth || y < 0 || labelPosition.z > 1
+        badge.classList.toggle('serving-athlete', ready && i === strikerIndex)
+        badge.style.transform = `translate(${x}px,${y}px) translate(-50%, -100%)`
+      })
+    }
   }
   return {
-    setPlayers(a: Athlete, b: Athlete) {
+    setPlayers(a: Athlete, b: Athlete, otherPlayers?: [Athlete, Athlete]) {
       player = a
       rival = b
+      extras = otherPlayers
+    },
+    clearSwing() {
+      flick = 0
     },
     group,
     draw,

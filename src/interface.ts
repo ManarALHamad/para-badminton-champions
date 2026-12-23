@@ -2,8 +2,13 @@ import { flag } from './local'
 import type { Player } from './profile'
 import { bindings, keyLabel, configureKeys, onPress } from './controls'
 import { shots, type Shot } from './flight'
-import type { MatchFrame } from './matchFrame'
-import type { LanSide } from './lan'
+import {
+  doublesOrder,
+  seatName,
+  type DoublesSlot,
+  type MatchFrame,
+} from './matchFrame'
+import type { LanPlayers, LanSide } from './lan'
 export const el = (id: string) => document.getElementById(id)!
 export const input = (id: string) => el(id) as HTMLInputElement
 export const dialog = (id: string) => el(id) as HTMLDialogElement
@@ -73,7 +78,8 @@ export function matchHud(hit: (s: Shot | null) => void) {
   let previousServer = -1
   let names = ['You', 'Alex']
   let network = false,
-    roster: Player[] = []
+    roster: Player[] = [],
+    athletes: string[] = []
   const mode = el('mode'),
     buttons = el('shots'),
     swing = el('swing')
@@ -87,17 +93,27 @@ export function matchHud(hit: (s: Shot | null) => void) {
   function setup(
     m: MatchFrame | null,
     side: LanSide | null,
-    players: [Player, Player],
+    players: LanPlayers,
+    slot?: DoublesSlot,
   ) {
-    roster = side === 'red' ? [players[1], players[0]] : players
+    const order = slot === undefined ? null : doublesOrder(slot)
+    roster = order
+      ? order.map((i) => players[i])
+      : side === 'red'
+        ? [players[1], players[0]]
+        : players
     network = side !== null
     names = side
       ? side === 'red'
         ? ['Red (You)', 'Blue']
         : ['Blue (You)', 'Red']
       : ['You', 'Alex']
-    names = names.map((fallback, i) => roster[i].name || fallback)
+    if (!order) names = names.map((fallback, i) => roster[i].name || fallback)
+    athletes = roster.map(
+      (player, i) => player.name || (order ? seatName(order[i]) : names[i]),
+    )
     el('game').classList.toggle('match', !!m)
+    el('game').classList.toggle('doubles', Boolean(m?.doubles))
     el('hud').hidden = el('retry').hidden = !m
     el('hint').hidden = !!m
     if (!m) {
@@ -123,6 +139,16 @@ export function matchHud(hit: (s: Shot | null) => void) {
         )
         .join('')
     mode.querySelectorAll<HTMLElement>('.identity').forEach((node, i) => {
+      if (order) {
+        node.classList.add(order[i] < 2 ? 'team-blue' : 'team-red')
+        const team = document.createElement('strong')
+        team.textContent = names[i]
+        const members = document.createElement('small')
+        members.textContent = [athletes[i], athletes[i + 2]].join(' / ')
+        node.title = members.textContent
+        node.append(team, members)
+        return
+      }
       node.title = names[i]
       const code = roster[i].country
       const name = document.createElement('span')
@@ -148,36 +174,47 @@ export function matchHud(hit: (s: Shot | null) => void) {
   }
   function update(m: MatchFrame) {
     const s = m.score
+    const open = m.free || m.doubles
     label(
       'round',
       m.sport +
         ' \u00b7 ' +
         (m.training
-          ? 'TRAINING  /  RALLY ' + (m.rally ?? 0) + '  /  BEST ' + (m.best ?? 0)
+          ? 'TRAINING  /  RALLY ' +
+            (m.rally ?? 0) +
+            '  /  BEST ' +
+            (m.best ?? 0)
           : s.endless
             ? 'FREE MOVEMENT  /  NO LIMIT'
             : s.quick
-            ? 'QUICK  /  FIRST TO 5'
-            : 'GAME ' + Math.min(s.history.length + 1, 3) + '  /  BEST OF 3'),
+              ? 'QUICK  /  FIRST TO 5'
+              : 'GAME ' + Math.min(s.history.length + 1, 3) + '  /  BEST OF 3'),
     )
+    const server = m.doubles?.serverPlayer ?? s.server
     for (let i = 0; i < 2; i++) {
       label('point' + i, String(s.points[i]))
       label('games' + i, s.quick ? '' : String(s.games[i]) + 'G')
       label('server' + i, s.server === i ? '●' : '')
-      if (previousServer !== s.server)
+      if (previousServer !== server)
         el('server' + i).setAttribute(
           'aria-label',
-          s.server === i ? 'Serving' : '',
+          s.server === i
+            ? m.doubles
+              ? `${athletes[server]} serving`
+              : 'Serving'
+            : '',
         )
     }
-    previousServer = s.server
+    previousServer = server
     let note = ''
-    const serve = m.phase === 'Ready' && s.server === 0
+    const serve = m.phase === 'Ready' && server === 0
     const key = keyLabel(bindings.Hit)
     if (m.phase === 'Countdown') note = String(Math.ceil(3 - m.time))
     else if (m.phase === 'Point') note = m.message
     else if (m.phase === 'Ready')
-      note = serve ? 'Serve · ' + key + ' / Hit' : names[1] + ' serves'
+      note = serve
+        ? 'Serve · ' + key + ' / Hit'
+        : (m.doubles ? athletes[server] : names[1]) + ' serves'
     else if (m.phase === 'Rally') {
       if (!m.receiver && m.forecast) {
         const remaining = m.forecast.intercept.time - m.flight
@@ -190,14 +227,14 @@ export function matchHud(hit: (s: Shot | null) => void) {
     }
     label('call', note)
     el('call').classList.toggle('hot', note === 'Hit now' || serve)
-    label('swing', serve ? (m.free ? 'Short serve' : 'Serve') : 'Hit')
+    label('swing', serve ? (open ? 'Short serve' : 'Serve') : 'Hit')
     label('heavy', serve ? 'Deep serve' : 'Smash')
     if (swing.getAttribute('aria-label') !== swing.textContent)
       swing.setAttribute('aria-label', swing.textContent!)
     label(
       'grade',
       m.feedback ||
-        (m.free
+        (open
           ? matchMedia('(pointer: fine)').matches
             ? input('mouseaim').checked
               ? 'Mouse aims · Click light · Right-click heavy'
@@ -218,7 +255,7 @@ export function matchHud(hit: (s: Shot | null) => void) {
       const row = document.createElement('div')
       row.append(
         flag(player.country),
-        names[i] + ' \u00b7 ' + player.country + ' \u00b7 ' + player.sport,
+        athletes[i] + ' \u00b7 ' + player.country + ' \u00b7 ' + player.sport,
       )
       scores.append(row)
     }

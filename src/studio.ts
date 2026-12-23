@@ -1,5 +1,12 @@
 import { profile, storeProfile, countryName, flag } from './local'
-import { looks, nations, parsePlayer, type Look, type Player } from './profile'
+import {
+  looks,
+  nameRules,
+  nations,
+  parsePlayer,
+  type Look,
+  type Player,
+} from './profile'
 import { classes, seated, type Sport } from './sport'
 import type { preview } from './preview'
 
@@ -152,8 +159,7 @@ export function setupStudio(apply: () => void) {
     }
     const p = parsePlayer({ ...draft, name: name.value })
     if (!p) {
-      get('validation').textContent =
-        'Use letters, numbers, spaces, periods, hyphens or apostrophes.'
+      get('validation').textContent = nameRules
       name.focus()
       return
     }
@@ -224,4 +230,6 @@ export function setupStudio(apply: () => void) {
   window.addEventListener('pagehide', (e) => {
     if (!e.persisted) clearInterval(timer)
   })
+  // For name changes made outside the studio, e.g. in a LAN room.
+  return summary
 }
